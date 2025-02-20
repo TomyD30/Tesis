@@ -1,19 +1,33 @@
 #pragma once
 
-struct coordEc{
-    float alpha , delta; //alpha: ascencion recta , delta: declinacion EN RADIANES!
-};
-
-float anguloEntreDosPuntos(coordEc, coordEc);
-int angBin(float);
+#include <iostream>
+#include <fstream>
+#include <vector>
+#include <cmath>
 
 #define ANGBINS 42
 #define EBINS 49
 #define M_PI 3.14159265358979323846
 
+using namespace std;
+
+struct coordEc{
+    float alpha , delta; //alpha: ascencion recta , delta: declinacion EN RADIANES!
+};
+struct RayoCosmico{
+    coordEc posTierra;
+    float E;
+};
+
+float anguloEntreDosPuntos(coordEc, coordEc);
+int angBin(float);
+
 class Analisis{
     private:
+        int nAuger; //numero de eventos observados en Auger
         int nEvxE[EBINS]; //numero de eventos observados en Auger por bin de energia
+
+        vector<RayoCosmico> evAuger;
 
         int nSim; //numero de simulaciones isotropicas
 
@@ -24,6 +38,12 @@ class Analisis{
 
     public:
         Analisis(int, float, float, int);
+
+        void cargarDatosAuger(string, float);
+
+        void separarEventos(coordEc obj, int* nEvxEyA); //Separa los eventos del Auger en los bins de energia y angulo separado del obj
+
         void targetedPValue(); //Calcula p-value centrado en un objeto
+        void targetedPenalization(); //Hace la penalizacion en el estudio targeted
 };
 
