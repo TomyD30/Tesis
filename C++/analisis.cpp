@@ -4,71 +4,23 @@
 
 #include "analisis.hpp"
 
-coordEc randEc(){
-    coordEc p;
-    p.alpha = 2 * M_PI * rand() / RAND_MAX;
-    p.delta = M_PI * rand() / RAND_MAX - M_PI / 2;
-    return p;
-}
-
-float anguloEntreDosPuntos(coordEc p1, coordEc p2){
-    float cos_d = sin(p1.delta) * sin(p2.delta) + cos(p1.delta) * cos(p2.delta) * cos(p1.alpha - p2.alpha);
-    if(cos_d > 1) cos_d = 1;
-    else if(cos_d < -1) cos_d = -1;
-    float d = acos(cos_d);
-
-    return d;
-}
-
-int angBin(float d){ //ver de hacer mas general
-    if(d<1) return 0;
-    else if(d < 5) return (int)(d*4)-3; 
-    else return (int)d+12;
-}
-
 void Analisis::cargarDatosAuger(string NarchivoAuger , float Emin){
     ifstream archivoAuger(NarchivoAuger);
     if(!archivoAuger.is_open()){
         cout << "No se pudo abrir el archivo del Auger: " << NarchivoAuger << endl;
         exit(1);
     }
-    float E, alpha, delta;
+    float E, ra, dec;
     float Eth = EBusq[EBINS-1];
-    while(archivoAuger >> alpha >> delta >> E){ //! CHEQUEAR FORMATO DATOS
+    int i = 1;
+    while(archivoAuger >> ra >> dec >> E){
         if(E < Emin) break;
-        if(E < Eth) nEvxE[(int)(Eth-Emin)] = nAuger , Eth--; //cuento cuantos eventos hay en cada energia
+        if(E < Eth) nEvxE[(int)(Eth-Emin)] = nAuger , i++, Eth = EBusq[EBINS-i]; //cuento cuantos eventos hay en cada energia
         nAuger++;
-        evAuger.push_back({{alpha, delta}, E});
+        evAuger.push_back({{ra, dec}, E});
     }
     nEvxE[0] = nAuger;
     archivoAuger.close();
-}
-
-// Función para calcular el coeficiente binomial
-int binomialCoefficient(int n, int k) {
-    if (k > n) return 0;
-    if (k == 0 || k == n) return 1;
-    int res = 1;
-    for (int i = 1; i <= k; ++i) {
-        res *= (n - i + 1);
-        res /= i;
-    }
-    return res;
-}
-
-// Función para calcular la probabilidad binomial
-double binomialProbability(int n, int k, double p) {
-    int coeff = binomialCoefficient(n, k);
-    return coeff * pow(p, k) * pow(1 - p, n - k);
-}
-
-// Función para calcular la probabilidad de obtener más de x éxitos
-double binomialProbabilityGreaterThan(int n, int x, double p) {
-    double prob = 0.0;
-    for (int k = x + 1; k <= n; ++k) {
-        prob += binomialProbability(n, k, p);
-    }
-    return prob;
 }
 
 void Analisis::separarEventos(coordEc obj, int* nEvxEyA){
@@ -76,21 +28,28 @@ void Analisis::separarEventos(coordEc obj, int* nEvxEyA){
         float d = anguloEntreDosPuntos(obj, evAuger[i].posTierra)*180/M_PI;
         int angbin = angBin(d);
         int idx = (int)(evAuger[i].E - EBusq[0]) + angbin;
-        nEvxEyA[idx]++;
+        if(angbin < ANGBINS) nEvxEyA[idx]++;
     }
+}
+
+Analisis::Analisis(int nSim){
+    this->nSim = nSim;
+    nAuger = 0;
+    for(int i = 0; i < EBINS; i++) nEvxE[i] = 0;
+    simulacion = Simulacion();
 }
 
 // (Por ahora) Solo Cen A
 void Analisis::targetedPValue(){
     // Coordenadas del objeto a estudiar
-    float alphaObj = 0.0, deltaObj = 0.0;
+    float alphaObj = 201.4, deltaObj = -43.0;
     coordEc obj{alphaObj, deltaObj};
 
     //! Falta
-    int nEvAuger[EBINS*ANGBINS]; //guarda el numero de eventos observados por el Auger por cada bin de energia y angulo
+    int *nEvAuger = new int[EBINS*ANGBINS](); //guarda el numero de eventos observados por el Auger por cada bin de energia y angulo
     separarEventos(obj, nEvAuger);
 
-    float prob[EBINS*ANGBINS]; //guarda las probabilidades de que los eventos medidos por el Auger sean observados por casualidad asumiendo una dist isotropica, por cada bin de energia y angulo
+    float prob[EBINS*ANGBINS]; //guarda las probabilidades de que los eventos medidos por el Auger sean observados asumiendo una dist isotropica, por cada bin de energia y angulo
 
     //los datos se guardan en un formato pensando en una matriz donde cada fila es la energia y las columnas los angulos
     //OJO: deberia chequear que no se pase del limite del int maximo
@@ -101,11 +60,10 @@ void Analisis::targetedPValue(){
         for(int e = 0; e < EBINS; e++){
             float Eth = EBusq[e];
             for(int i = 0; i < nEvxE[e]; i++){
-                coordEc rcSim = randEc();
-                float d = anguloEntreDosPuntos(obj, rcSim)*180/M_PI;
-                //! aca hay que ver que la declinacion pueda ser vista por el Auger, ver si se puede hacer como antes
+                RayoCosmico rcSim = simulacion.RCisotropico();
+                float d = anguloEntreDosPuntos(obj, rcSim.posTierra)*180/M_PI;
                 int angbin = angBin(d);
-                nEvSim[e*ANGBINS + angbin]++; //primero solo sumo en el bin limite y despues sumo lo que falta
+                if(angbin < ANGBINS) nEvSim[e*ANGBINS + angbin]++; //primero solo sumo en el bin limite y despues sumo lo que falta
             }
         }
         //creo que no hace falta hacer nada mas dentro de este loop, solo hago simulaciones para calcular la probabilidad esperada
@@ -124,14 +82,16 @@ void Analisis::targetedPValue(){
     for(int i = 0; i < EBINS; i++){
         for(int j = 0; j < ANGBINS; j++){
             int idx = i*ANGBINS + j;
-            int nExp = nEvSim[idx];
+            float nEsp = 1.0*nEvSim[idx]/nSim; //numero de eventos promedio esperado en la distribucion isotropica
             int nObs = nEvAuger[idx];
             // (Cen A) probabilidad binomial de observar nObs o mas eventos en una distribucion isotropica
-            prob[idx] += binomialProbabilityGreaterThan(nAuger-nObs+1, nObs, 1.0*nExp/nAuger); //? por que nAuger-nObs+1?          
+            //! no se si es exactamente binomial esto (ver funcion Beta Incompleta)
+            if(nObs) prob[idx] = binomialProbabilityGreaterThan(nAuger, nObs, 1.0*nEsp/nAuger);  
+            else prob[idx] = 1.0;
         }
     }
 
-    float pvalue;
+    float pvalue = 1.0;
     //Calcula la probabilidad minima
     for(int i = 0; i < EBINS; i++){
         for(int j = 0; j < ANGBINS; j++){
@@ -139,4 +99,8 @@ void Analisis::targetedPValue(){
             if(prob[idx] < pvalue) pvalue = prob[idx];
         }
     }
+
+    cout << "P-value: " << pvalue << endl;
 }
+
+void Analisis::targetedPenalization(){}
