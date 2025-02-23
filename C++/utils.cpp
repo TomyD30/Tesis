@@ -1,17 +1,19 @@
 #include "utils.hpp"
 
-RayoCosmico::RayoCosmico(coordEc p, float E){
+float ang_a_rad(float ang){
+    return ang*M_PI/180;
+}
+
+RayoCosmico::RayoCosmico(coordEc p, float E_){
     posTierra = p;
-    E = E;
+    E = E_;
 }
 
 float anguloEntreDosPuntos(coordEc p1, coordEc p2){
     float cos_d = sin(p1.dec) * sin(p2.dec) + cos(p1.dec) * cos(p2.dec) * cos(p1.ra - p2.ra);
     if(cos_d > 1) cos_d = 1;
     else if(cos_d < -1) cos_d = -1;
-    float d = acos(cos_d);
-
-    return d;
+    return acos(cos_d);
 }
 
 int angBin(float d){ //ver de hacer mas general
@@ -29,29 +31,30 @@ float declinacion(float theta, float phi){
     return asin(sen_delta);
 }
 
-// Función para calcular el coeficiente binomial
-int binomialCoefficient(int n, int k) {
-    if (k > n) return 0;
-    if (k == 0 || k == n) return 1;
-    int res = 1;
-    for (int i = 1; i <= k; ++i) {
-        res *= (n - i + 1);
-        res /= i;
+void sumarCumulativo(int *vec, int nbins1, int nbins2){
+    for(int e = nbins1-1 ; e >= 0 ; e--){
+        for(int a = 0 ; a < nbins2 ; a++){
+            if(a > 0) vec[e*nbins2 + a] += vec[e*nbins2 + (a-1)]; //sumo el angulo anterior
+            if(e < nbins1-1) vec[e*nbins2 + a] += vec[(e+1)*nbins2 + a]; //sumo el threshold superior
+            if(a > 0 && e < nbins1-1) vec[e*nbins2 + a] -= vec[(e+1)*nbins2 + a-1]; //esto es para no sumar 2 veces
+        }
     }
-    return res;
-}
-
-// Función para calcular la probabilidad binomial
-double binomialProbability(int n, int k, double p) {
-    int coeff = binomialCoefficient(n, k);
-    return coeff * pow(p, k) * pow(1 - p, n - k);
 }
 
 // Función para calcular la probabilidad de obtener más de x éxitos
-double binomialProbabilityGreaterThan(int n, int x, double p) {
-    double prob = 0.0;
-    for (int k = x + 1; k <= n; ++k) {
-        prob += binomialProbability(n, k, p);
+double binomialProbabilityGreaterThan(int n, int x, double p){
+    // P(X = x) usando la fórmula directa
+    double prob = 1.0;
+    for (int i = 0; i < x; ++i)
+        prob *= (n - i) / static_cast<double>(i + 1) * p;
+    prob *= pow(1 - p, n - x);
+    
+    // Acumulamos P(X >= x)
+    double sum = prob;
+    for (int k = x; k < n; ++k) {
+        prob *= (n - k) / static_cast<double>(k + 1) * p / (1 - p);
+        sum += prob;
     }
-    return prob;
+
+    return sum;
 }

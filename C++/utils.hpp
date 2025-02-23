@@ -13,6 +13,7 @@ using namespace std;
 struct coordEc{
     float ra , dec; //alpha: ascencion recta , delta: declinacion EN RADIANES!
 };
+float ang_a_rad(float);
 struct RayoCosmico{
     coordEc posTierra;
     float E;
@@ -26,6 +27,6 @@ const float latitudPierreAuger = -35.2/180.0*M_PI;
 // Funcion que calcula la declinacion dados los angulos de incidencia respecto al observatorio
 float declinacion(float theta, float phi);
 
-int binomialCoefficient(int n, int k);
-double binomialProbability(int n, int k, double p);
+void sumarCumulativo(int*,int,int);
+
 double binomialProbabilityGreaterThan(int n, int x, double p);

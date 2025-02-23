@@ -20,10 +20,12 @@ class Analisis{
 
         Simulacion simulacion;
 
+        float pvalue;
+
     public:
         Analisis(int);
 
-        //Lee los datos del archivo asumiendo formato ra | dec | E
+        //Lee los datos del archivo asumiendo formato ra | dec | E y energia decreciente
         void cargarDatosAuger(string, float);
 
         void separarEventos(coordEc obj, int* nEvxEyA); //Separa los eventos del Auger en los bins de energia y angulo separado del obj
