@@ -5,6 +5,17 @@
 #define ANGBINS 42
 #define EBINS 49
 
+struct RayoCosmico2{ //temporal
+    coordEc posTierra;
+    float E;
+    float R;
+};
+
+struct pvalueData{
+    float pv, Eth, ang;
+};
+
+
 class Analisis{
     private:
         int nAuger; //numero de eventos observados en Auger
@@ -32,5 +43,9 @@ class Analisis{
 
         void targetedPValue(); //Calcula p-value centrado en un objeto
         void targetedPenalization(); //Hace la penalizacion en el estudio targeted
+
+        void separarEventos2(coordEc obj, int* nEvxEyA, vector<RayoCosmico2>&); //temporal
+        void calcularnEvxE(int*, vector<RayoCosmico2>&);
+        void porRigidez();
 };
 

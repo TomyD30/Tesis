@@ -1,9 +1,0 @@
-{
-    "cSpell.enabled": false,
-    "files.associations": {
-        "fstream": "cpp",
-        "deque": "cpp",
-        "string": "cpp",
-        "vector": "cpp"
-    }
-}

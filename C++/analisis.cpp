@@ -178,3 +178,80 @@ void Analisis::targetedPenalization(){
 
     cout << "Post-trial: " << postTrial << endl;
 }
+
+void Analisis::calcularnEvxE(int* nEvxE, vector<RayoCosmico2> &datosAuger){
+    //cuento cuantos eventos hay por bin de energia, teniendo en cuenta que no estan ordenados por energia
+    for(int i = 0; i < datosAuger.size(); i++){
+        int ebin = min(datosAuger[i].E - EBusq[0],EBusq[EBINS-1] - EBusq[0]);
+        nEvxE[ebin]++;
+    }
+}
+
+void Analisis::separarEventos2(coordEc obj, int* nEvxEyA, vector<RayoCosmico2> &datosAuger){
+    for(int i = 0; i < nAuger; i++){
+        float d = anguloEntreDosPuntos(obj, datosAuger[i].posTierra)*180/M_PI;
+        int angbin = angBin(d);
+        int ebin = min(datosAuger[i].E - EBusq[0],EBusq[EBINS-1] - EBusq[0]);
+        int idx = ebin*ANGBINS + angbin;
+        if(angbin < ANGBINS) nEvxEyA[idx]++;
+    }
+    // sumo lo que falta (cumulativo)
+    sumarCumulativo(nEvxEyA,EBINS,ANGBINS);
+}
+
+void Analisis::porRigidez(){
+    // Coordenadas del objeto a estudiar
+    float alphaObj = ang_a_rad(201.4), deltaObj = ang_a_rad(-43.0);
+    coordEc obj{alphaObj, deltaObj};
+
+    ifstream archivo("../Datos/datos_univ_R.dat");
+    vector<RayoCosmico2> datosAuger;
+    float ra, dec, E, R;
+    while(archivo >> ra >> dec >> E >> R){
+        RayoCosmico2 rc;
+        rc.posTierra = {ang_a_rad(ra), ang_a_rad(dec)};
+        rc.E = E;
+        rc.R = R;
+        datosAuger.push_back(rc);
+        nAuger++; //ojo que esto deberia ver que no se solape con cargarDatosAuger();
+    }
+    int N = datosAuger.size();
+    cout << "Numero de eventos total: " << N << endl;
+
+    pvalueData pv = {2.1e-7, 38.0, 27.0}; //!
+
+    //loop sobre porcentaje de livianos que voy a descartar
+    for(int p = 10; p < 100; p += 10){
+        for(int i = 1.0*(p-10)*N/100; i < 1.0*p*N/100; i++){
+            datosAuger.pop_back();
+        }
+        int nEvxE_2[EBINS]; //temporal
+        for(int i = 0; i < EBINS; i++) nEvxE_2[i] = 0;
+        calcularnEvxE(nEvxE_2,datosAuger);
+        int *nEvAuger_2 = new int[EBINS*ANGBINS]();
+        separarEventos2(obj, nEvAuger_2,datosAuger);
+        int nEvSim[EBINS*ANGBINS];
+        for(int i = 0; i < EBINS*ANGBINS; i++) nEvSim[i] = 0;
+        for(int n = 0; n < nSim; n++){
+            int eMin = pv.Eth - EBusq[0]; //solo me interesa calcular en la ventana del pvalue por lo que solo sumo a partir de ese bin
+            for(int e = eMin; e < EBINS; e++){
+                for(int i = (e == EBINS-1? 0 : nEvxE_2[e+1]); i < nEvxE_2[e]; i++){
+                    RayoCosmico rcSim = simulacion.RCisotropico();
+                    float d = anguloEntreDosPuntos(obj, rcSim.posTierra)*180/M_PI;
+                    int angbin = angBin(d);
+                    if(angbin < ANGBINS) nEvSim[e*ANGBINS + angbin]++;
+                }
+            }
+        }
+        sumarCumulativo(nEvSim,EBINS,ANGBINS);
+        int ebin_pv = pv.Eth - EBusq[0];
+        int angbin = angBin(pv.ang);
+        int idx = ebin_pv*ANGBINS + angbin;
+        float nEsp = 1.0*nEvSim[idx]/nSim;
+        int nObs = nEvAuger_2[idx];
+        float pvalue_2;
+        if(nObs != 0) pvalue_2 = binomialProbabilityGreaterThan(nEvxE_2[ebin_pv], nObs, nEsp/nEvxE_2[ebin_pv]);
+        else pvalue_2 = 1.0;
+        cout << "Porcentaje: " << p << " | p-value: " << pvalue_2 << endl;
+    }
+}
