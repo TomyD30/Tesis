@@ -2,9 +2,10 @@
 #include <time.h>
 
 int main(int argc, char* argv[]){
+    srand(time(NULL));
     int nSim = atoi(argv[1]);
 
-    string NArchivoAuger = "../Datos/datosPaper2022";
+    string NArchivoAuger = "../Datos/datos2022_32EeV.dat";
 
     //Cuento tiempo
     clock_t start, end;
@@ -14,7 +15,7 @@ int main(int argc, char* argv[]){
 
     Analisis analisis(nSim);
     // analisis.cargarDatosAuger(NArchivoAuger, 32.0);
-    
+
     // start_pv = clock();
     // analisis.targetedPValue();
     // end_pv = clock();
@@ -29,7 +30,7 @@ int main(int argc, char* argv[]){
     double time_taken = double(end - start) / double(CLOCKS_PER_SEC);
     // double time_taken_pv = double(end_pv - start_pv) / double(CLOCKS_PER_SEC);
     // double time_taken_pt = double(end_pt - start_pt) / double(CLOCKS_PER_SEC);
-    // cout << "Tiempo de ejecucion: " << time_taken << " segundos" << endl;
+    cout << "Tiempo de ejecucion: " << time_taken << " segundos" << endl;
     // cout << "   --- p-value: " << time_taken_pv << " segundos" << endl;
     // cout << "   --- post-trial: " << time_taken_pt << " segundos" << endl;
 }

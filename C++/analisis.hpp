@@ -9,6 +9,7 @@ struct RayoCosmico2{ //temporal
     coordEc posTierra;
     float E;
     float R;
+    int binth;
 };
 
 struct pvalueData{
