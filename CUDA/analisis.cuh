@@ -45,8 +45,8 @@ class Analisis{
         void targetedPValue(); //Calcula p-value centrado en un objeto
         void targetedPenalization(); //Hace la penalizacion en el estudio targeted
 
-        void separarEventos2(coordEc obj, int* nEvxEyA, vector<RayoCosmico2>&); //temporal
-        void calcularnEvxE(int*, vector<RayoCosmico2>&);
+        void separarEventos2(coordEc obj, int* nEvxEyA, RayoCosmico*,int); //temporal
+        void calcularnEvxE(int*, RayoCosmico*,int);
         void porRigidez();
 };
 

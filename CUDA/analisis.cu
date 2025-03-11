@@ -2,16 +2,6 @@
     Codigo que va a contener todos los analisis
 */
 
-#define CUDA_CALL(call) \
-do { \
-    cudaError_t err = call; \
-    if(err != cudaSuccess) { \
-        fprintf(stderr, "CUDA error in file '%s' in line %i: %s.\n", \
-                __FILE__, __LINE__, cudaGetErrorString(err)); \
-        exit(EXIT_FAILURE); \
-    } \
-} while (0)
-
 #include "analisis.cuh"
 
 void Analisis::cargarDatosAuger(string NarchivoAuger , float Emin){
@@ -61,7 +51,8 @@ Analisis::Analisis(int nSim){
 }
 
 __global__ void calcularHistograma(int nAuger, RayoCosmico *evAuger, float *nEvSim, float *EBusq, coordEc obj, int nSim){
-    int i = blockIdx.x*blockDim.x + threadIdx.x;
+    int i = blockIdx.y*blockDim.x + threadIdx.x;
+    // int i = blockIdx.x*blockDim.x + threadIdx.x;
     if(i < nAuger){
         float E = evAuger[i].E;
         int e = min(E - EBusq[0],EBusq[EBINS-1] - EBusq[0]);
@@ -131,12 +122,19 @@ void Analisis::targetedPValue(){
     // curandStatePhilox4_32_10_t *devStates;
 
     //Loop sobre el numero de simulaciones isotropicas
-    for(int n = 0; n < nSim; n++){
-        // if(n%1000 == 0) initCurand(n, nAuger*1000*4, devStates);
-        calcularHistograma<<<(nAuger + 255) / 256, 256>>>(nAuger, d_evAuger, nEvSim, d_EBusq, obj, nSim);
-        cudaDeviceSynchronize();
-    }
-    cout << "Histograma calculado" << endl;
+    int numThreads = 256; //ver de variar este num
+    dim3 threadsPerBlock(numThreads);
+    dim3 numBlocks(nSim,(nAuger + numThreads - 1)/numThreads); //si me quedo con esto, deberia hacer algo que me eliga inteligentemente la cantidad de bloques para no tener problemas
+    // for(int n = 0; n < nSim; n++){
+    // if(n%1000 == 0) initCurand(n, nAuger*1000*4, devStates);
+    calcularHistograma<<<numBlocks,threadsPerBlock>>>(nAuger, d_evAuger, nEvSim, d_EBusq, obj, nSim);
+    cudaDeviceSynchronize();
+    // }
+    // for(int n = 0; n < nSim; n++){
+    //     // if(n%1000 == 0) initCurand(n, nAuger*1000*4, devStates);
+    //     calcularHistograma<<<(nAuger + numThreads - 1)/numThreads,numThreads>>>(nAuger, d_evAuger, nEvSim, d_EBusq, obj, nSim);
+    //     cudaDeviceSynchronize();
+    // }
     // int *h_nEvSim = new int[EBINS*ANGBINS]; //esto es temporal, se que es mejor hacer todo en el device
     // CUDA_CALL(cudaMemcpy(h_nEvSim, nEvSim, EBINS*ANGBINS*sizeof(int), cudaMemcpyDeviceToHost));
     float *h_nEvSim = new float[EBINS*ANGBINS]; //esto es temporal, se que es mejor hacer todo en el device
@@ -145,7 +143,6 @@ void Analisis::targetedPValue(){
     // sumo lo que falta (cumulativo)
     sumarCumulativo(h_nEvSim,EBINS,ANGBINS);
     // sumarCumulativo2<<<1,1>>>(nEvSim,EBINS,ANGBINS);
-    cout << "Histograma finalizado" << endl;
     // Comparacion entre simulaciones y los datos del Auger
     for(int e = 0; e < EBINS; e++){
         for(int a = 0; a < ANGBINS; a++){
@@ -188,12 +185,35 @@ void Analisis::targetedPValue(){
     cout << "Se observan " << nEvAuger[eMin*ANGBINS+aMin] << " eventos y se esperaban " << 1.0*h_nEvSim[eMin*ANGBINS+aMin] << endl;
 }
 
+
+
+void Analisis::calcularnEvxE(int* nEvxE, RayoCosmico *datosAuger, int nEv){
+    //cuento cuantos eventos hay por bin de energia, teniendo en cuenta que no estan ordenados por energia
+    for(int i = 0; i < nEv; i++){
+        int ebin = min(datosAuger[i].E - EBusq[0],EBusq[EBINS-1] - EBusq[0]);
+        for(int e = 0; e <= ebin; e++) nEvxE[e]++;
+    }
+}
+
+void Analisis::separarEventos2(coordEc obj, int* nEvxEyA, RayoCosmico *datosAuger, int nEv){
+    for(int i = 0; i < nEv; i++){
+        float d = anguloEntreDosPuntos(obj, datosAuger[i].posTierra)*180/M_PI;
+        int angbin = angBin(d);
+        int ebin = min(datosAuger[i].E - EBusq[0],EBusq[EBINS-1] - EBusq[0]);
+        int idx = ebin*ANGBINS + angbin;
+        if(angbin < ANGBINS) nEvxEyA[idx]++;
+    }
+    // sumo lo que falta (cumulativo)
+    sumarCumulativo(nEvxEyA,EBINS,ANGBINS);
+}
+
+
 void Analisis::porRigidez(){
     // Coordenadas del objeto a estudiar
     float alphaObj = ang_a_rad(201.4), deltaObj = ang_a_rad(-43.0);
     coordEc obj{alphaObj, deltaObj};
 
-    ifstream archivo("../Datos/datos2022_38EeV_R.dat");
+    ifstream archivo("../Datos/datos2022_41EeV_R_5.dat");
     float ra, dec, E, R;
     int binth;
     int Nbinsth = 5; //la cantidad de bins que separo en sen2(th)
@@ -214,20 +234,24 @@ void Analisis::porRigidez(){
     CUDA_CALL(cudaMalloc(&d_EBusq, EBINS*sizeof(float)));
     CUDA_CALL(cudaMemcpy(d_EBusq, EBusq, EBINS*sizeof(float), cudaMemcpyHostToDevice));
 
-    pvalueData pv = {2.1e-7, 38.0, 27.0}; //!
+    pvalueData pv = {2.1e-7, 41.0, 27.0}; //!
 
-    ofstream archivo2("Resultados/pvalues_R.dat");
+    ofstream archivo2("Resultados/pvalues_41_R_5_3.dat");
     //loop sobre porcentaje de livianos que voy a descartar
     int evASacar_prev = 0;
+    int sacados = 0; //como la division en bins puede no ser entera, cuento cuantos eventos saque
     for(int p = 0; p <= 100; p += 10){
-        int evASacar = (1.0*p/100)*N/Nbinsth; // numero de eventos a sacar por bin
-        for(int bin = 1; bin <= Nbinsth; bin++){
-            for(int i = 0; i < evASacar - evASacar_prev; i++){
-                if(datosAuger_bin[bin].size() != 0) datosAuger_bin[bin].pop_back();
+        int evASacar = (1.0*p/100)*N + 0.5; //numero de eventos a sacar
+        // int evASacar = ((1.0*p/100)*N + 0.5)/Nbinsth + 0.5; //numero de eventos a sacar por bin
+        if(p != 0){ //! no me gusta todo esto asi, ver de mejorar
+            for(int bin = 1; bin <= Nbinsth; bin++){
+                for(int i = 0; i < (evASacar - evASacar_prev)/Nbinsth + 0.5; i++){
+                    if(datosAuger_bin[bin].size() != 0) datosAuger_bin[bin].pop_back(), sacados++;
+                }
             }
         }
-        evASacar_prev = evASacar;
-        int nAuger_2 = nAuger - evASacar*Nbinsth;
+        evASacar_prev = sacados;
+        int nAuger_2 = nAuger - sacados;
         int n_ = 0;
         RayoCosmico *datosAuger = new RayoCosmico[nAuger_2];
         for(int bin = 0; bin <= Nbinsth; bin++){
@@ -238,20 +262,27 @@ void Analisis::porRigidez(){
         }
         RayoCosmico *d_evAuger;
         CUDA_CALL(cudaMalloc(&d_evAuger, nAuger_2*sizeof(RayoCosmico)));
+        CUDA_CALL(cudaDeviceSynchronize());
         CUDA_CALL(cudaMemcpy(d_evAuger, datosAuger, nAuger_2*sizeof(RayoCosmico), cudaMemcpyHostToDevice));
         int nEvxE_2[EBINS]; //temporal
         for(int i = 0; i < EBINS; i++) nEvxE_2[i] = 0;
         calcularnEvxE(nEvxE_2,datosAuger,nAuger_2);
         int *nEvAuger_2 = new int[EBINS*ANGBINS]();
         separarEventos2(obj, nEvAuger_2, datosAuger,nAuger_2);
-        float *nEvSim;
-        CUDA_CALL(cudaMalloc(&nEvSim, EBINS*ANGBINS*sizeof(float)));
-        CUDA_CALL(cudaMemset(nEvSim, 0, EBINS*ANGBINS*sizeof(float)));
-        for(int n = 0; n < nSim; n++){ //! hace falta generarlo para cada porcentaje? capaz puedo usar el mismo
-            calcularHistograma<<<(nAuger_2 + 255) / 256, 256>>>(nAuger_2, d_evAuger, nEvSim, d_EBusq, obj, nSim);
-        }
-        float *h_nEvSim = new float[EBINS*ANGBINS];
-        CUDA_CALL(cudaMemcpy(h_nEvSim, nEvSim, EBINS*ANGBINS*sizeof(float), cudaMemcpyDeviceToHost));
+        datoSims *nEvSim;
+        CUDA_CALL(cudaMalloc(&nEvSim, EBINS*ANGBINS*sizeof(datoSims)));
+        CUDA_CALL(cudaMemset(nEvSim, 0, EBINS*ANGBINS*sizeof(datoSims)));
+        // for(int n = 0; n < nSim; n++){ //! hace falta generarlo para cada porcentaje? capaz puedo usar el mismo
+        //     calcularHistograma<<<(nAuger_2 + 255) / 256, 256>>>(nAuger_2, d_evAuger, nEvSim, d_EBusq, obj, nSim);
+        //     cudaDeviceSynchronize();
+        // }
+        int numThreads = 256; //ver de variar este num
+        dim3 threadsPerBlock(numThreads);
+        dim3 numBlocks(nSim,(nAuger + numThreads - 1)/numThreads);
+        calcularHistograma<<<numBlocks,threadsPerBlock>>>(nAuger_2, d_evAuger, nEvSim, d_EBusq, obj, nSim);
+        cudaDeviceSynchronize();
+        datoSims *h_nEvSim = new datoSims[EBINS*ANGBINS];
+        CUDA_CALL(cudaMemcpy(h_nEvSim, nEvSim, EBINS*ANGBINS*sizeof(datoSims), cudaMemcpyDeviceToHost));
         sumarCumulativo(h_nEvSim,EBINS,ANGBINS);
         int ebin_pv = pv.Eth - EBusq[0];
         int angbin = angBin(pv.ang) - 1; // el -1 es porque el angulo es el limite superior del bin
@@ -261,11 +292,18 @@ void Analisis::porRigidez(){
         float pvalue_2;
         if(nObs != 0) pvalue_2 = binomialProbabilityGreaterThan(nEvxE_2[ebin_pv], nObs, nEsp/nEvxE_2[ebin_pv]);
         else pvalue_2 = 1.0;
-        cout << "Porcentaje: " << p << " | nEv: " << nAuger_2 << " | p-value: " << pvalue_2 << endl;
-        archivo2 << p << " " << pvalue_2 << endl;
+        cout << "Porcentaje: " << 100.0*sacados/N << "% | nEv: " << nAuger_2 << " | p-value: " << pvalue_2 << endl;
+        archivo2 << 1.0*sacados/N << " " << pvalue_2 << endl;
+        free(datosAuger);
+        CUDA_CALL(cudaFree(d_evAuger));
+        CUDA_CALL(cudaFree(nEvSim));
+        free(nEvAuger_2);
     }
     archivo2.close();
 }
+
+
+
 
 //philox para generar numeros aleatorios
 //https://docs.nvidia.com/cuda/curand/device-api-overview.html

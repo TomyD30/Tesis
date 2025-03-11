@@ -1,5 +1,16 @@
 #include "utils.cuh"
 
+// Macro para manejar errores en CUDA
+#define CUDA_CALL(call) \
+do { \
+    cudaError_t err = call; \
+    if(err != cudaSuccess) { \
+        fprintf(stderr, "CUDA error in file '%s' in line %i: %s.\n", \
+                __FILE__, __LINE__, cudaGetErrorString(err)); \
+        exit(EXIT_FAILURE); \
+    } \
+} while (0)
+
 float ang_a_rad(float ang){
     return ang*M_PI/180;
 }
