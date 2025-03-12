@@ -1,16 +1,5 @@
 #include "utils.cuh"
 
-// Macro para manejar errores en CUDA
-#define CUDA_CALL(call) \
-do { \
-    cudaError_t err = call; \
-    if(err != cudaSuccess) { \
-        fprintf(stderr, "CUDA error in file '%s' in line %i: %s.\n", \
-                __FILE__, __LINE__, cudaGetErrorString(err)); \
-        exit(EXIT_FAILURE); \
-    } \
-} while (0)
-
 float ang_a_rad(float ang){
     return ang*M_PI/180;
 }
@@ -52,7 +41,16 @@ __host__ __device__ void sumarCumulativo(int *vec, int nbins1, int nbins2){
         }
     }
 }
-__host__ void sumarCumulativo(float *vec, int nbins1, int nbins2){
+__host__ __device__ void sumarCumulativo(datoSims *vec, int nbins1, int nbins2){
+    for(int e = nbins1-1 ; e >= 0 ; e--){
+        for(int a = 0 ; a < nbins2 ; a++){
+            if(a > 0) vec[e*nbins2 + a] += vec[e*nbins2 + (a-1)]; //sumo el angulo anterior
+            if(e < nbins1-1) vec[e*nbins2 + a] += vec[(e+1)*nbins2 + a]; //sumo el threshold superior
+            if(a > 0 && e < nbins1-1) vec[e*nbins2 + a] -= vec[(e+1)*nbins2 + a-1]; //esto es para no sumar 2 veces
+        }
+    }
+}
+__host__ __device__ void sumarCumulativo(float *vec, int nbins1, int nbins2){
     for(int e = nbins1-1 ; e >= 0 ; e--){
         for(int a = 0 ; a < nbins2 ; a++){
             if(a > 0) vec[e*nbins2 + a] += vec[e*nbins2 + (a-1)]; //sumo el angulo anterior

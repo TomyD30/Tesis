@@ -15,6 +15,7 @@ class Simulacion{
         __device__ RayoCosmico RCisotropico();
 };
 
-void initCurand(int seed, int nThreads, curandStatePhilox4_32_10_t *devStates);
+void inicializarNumerosAleatorios();
+__device__ void inicializarNumerosAleatorios(int seed_);
 
 __device__ coordEc angsIsotropicos();
