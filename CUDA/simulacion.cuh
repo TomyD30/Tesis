@@ -18,4 +18,7 @@ class Simulacion{
 void inicializarNumerosAleatorios();
 __device__ void inicializarNumerosAleatorios(int seed_);
 
+// Calcula la fraccion de eventos verticales en los datos
+void calcularFraccionVerticales(RayoCosmico*, int);
+
 __device__ coordEc angsIsotropicos();

@@ -55,6 +55,16 @@ __device__ void inicializarNumerosAleatorios(int seed_){
     seed = seed_;
 }
 
+void calcularFraccionVerticales(RayoCosmico *datosAuger, int nAuger){
+    float f_ = 0.0;
+    for(int i = 0; i < nAuger; i++){
+        if(datosAuger[i].th < 60.0) f_++;
+    }
+    f_ /= 1.0*nAuger;
+    cout << "Fraccion de verticales: " << f_ << endl;
+    cudaMemcpyToSymbol(f, &f_, sizeof(float));
+}
+
 __device__ coordEc angsIsotropicos(){
     float theta, phi; // Angulos de incidencia terrestres respecto a la pos del observatorio: theta = angulo cenital, phi = azimut
     float alpha , delta; // alpha= ascencion recta, delta= declinacion

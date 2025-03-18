@@ -4,9 +4,10 @@ float ang_a_rad(float ang){
     return ang*M_PI/180;
 }
 
-__host__ __device__ RayoCosmico::RayoCosmico(coordEc p, float E_){
+__host__ __device__ RayoCosmico::RayoCosmico(coordEc p, float E_, float th_){
     posTierra = p;
     E = E_;
+    th = th_;
 }
 __host__ __device__ RayoCosmico::RayoCosmico(){}
 

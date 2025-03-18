@@ -15,7 +15,7 @@
 
 using namespace std;
 
-typedef double datoSims;
+typedef unsigned long long datoSims;
 
 struct coordEc{
     float ra , dec; //alpha: ascencion recta , delta: declinacion EN RADIANES!
@@ -24,7 +24,8 @@ float ang_a_rad(float);
 struct RayoCosmico{
     coordEc posTierra;
     float E;
-    __host__ __device__ RayoCosmico(coordEc, float);
+    float th;
+    __host__ __device__ RayoCosmico(coordEc, float, float);
     __host__ __device__ RayoCosmico();
 };
 

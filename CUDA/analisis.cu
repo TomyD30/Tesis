@@ -20,11 +20,11 @@ void Analisis::cargarDatosAuger(string NarchivoAuger , float Emin){
         cout << "No se pudo abrir el archivo del Auger: " << NarchivoAuger << endl;
         exit(1);
     }
-    float E, ra, dec;
+    float E, ra, dec, th;
     float Eth = EBusq[EBINS-1];
     int i = 1;
     vector<RayoCosmico> aux;
-    while(archivoAuger >> ra >> dec >> E){
+    while(archivoAuger >> ra >> dec >> th >> E){
         if(E < Emin) break;
         if(E < Eth){ //cuento cuantos eventos hay en cada energia
             nEvxE[(int)(Eth-Emin)] = nAuger; 
@@ -32,7 +32,7 @@ void Analisis::cargarDatosAuger(string NarchivoAuger , float Emin){
             Eth = EBusq[EBINS-i];
         }
         nAuger++;
-        RayoCosmico rc({ang_a_rad(ra), ang_a_rad(dec)}, E);
+        RayoCosmico rc({ang_a_rad(ra), ang_a_rad(dec)}, E, th);
         aux.push_back(rc);
     }
     nEvxE[0] = nAuger;
@@ -60,18 +60,18 @@ Analisis::Analisis(int nSim){
     simulacion = Simulacion();
 }
 
-__device__ double atomicAddDouble(double* address, double val) {
-    unsigned long long int* address_as_ull = (unsigned long long int*)address;
-    unsigned long long int old = *address_as_ull, assumed;
+// __device__ double atomicAddDouble(double* address, double val) {
+//     unsigned long long int* address_as_ull = (unsigned long long int*)address;
+//     unsigned long long int old = *address_as_ull, assumed;
 
-    do {
-        assumed = old;
-        old = atomicCAS(address_as_ull, assumed,
-                        __double_as_longlong(val + __longlong_as_double(assumed)));
-    } while (assumed != old);
+//     do {
+//         assumed = old;
+//         old = atomicCAS(address_as_ull, assumed,
+//                         __double_as_longlong(val + __longlong_as_double(assumed)));
+//     } while (assumed != old);
 
-    return __longlong_as_double(old);
-}
+//     return __longlong_as_double(old);
+// }
 
 __global__ void calcularHistograma(int nAuger, RayoCosmico *evAuger, datoSims *nEvSim, float *EBusq, coordEc obj, int nSim){ //me convendria pasar solo energias
     int i = blockIdx.y*blockDim.x + threadIdx.x;
@@ -82,7 +82,8 @@ __global__ void calcularHistograma(int nAuger, RayoCosmico *evAuger, datoSims *n
         coordEc posTierra = angsIsotropicos();
         float d = anguloEntreDosPuntos(obj, posTierra)*180/M_PI;
         int angbin = angBin(d);
-        if(angbin < ANGBINS) atomicAddDouble(&nEvSim[e*ANGBINS + angbin],1.0/nSim); //primero solo sumo en el bin limite y despues sumo lo que falta
+        // if(angbin < ANGBINS) atomicAddDouble(&nEvSim[e*ANGBINS + angbin],1.0/nSim); //primero solo sumo en el bin limite y despues sumo lo que falta
+        if(angbin < ANGBINS) atomicAdd(&nEvSim[e*ANGBINS + angbin],1);
     }
 }
 
@@ -170,7 +171,7 @@ void Analisis::targetedPValue(){
     for(int e = 0; e < EBINS; e++){ //esto podria ser kernel
         for(int a = 0; a < ANGBINS; a++){
             int idx = e*ANGBINS + a;
-            float nEsp = h_nEvSim[idx]; //numero de eventos promedio esperado en la distribucion isotropica
+            float nEsp = 1.0*h_nEvSim[idx]/nSim; //numero de eventos promedio esperado en la distribucion isotropica
             int nObs = nEvAuger[idx];
             // (Cen A) probabilidad binomial de observar nObs o mas eventos en una distribucion isotropica
             if(nObs != 0) prob[idx] = binomialProbabilityGreaterThan(nEvxE[e], nObs, nEsp/nEvxE[e]); //? cual es el n de la binomial y por que  
@@ -188,7 +189,7 @@ void Analisis::targetedPValue(){
     ofstream archivo3("Resultados/nEsp.dat");
     for(int e = 0 ; e < EBINS; e++){
         for(int a = 0; a < ANGBINS; a++){
-            archivo3 << h_nEvSim[e*ANGBINS+a] << " ";
+            archivo3 << 1.0*h_nEvSim[e*ANGBINS+a]/nSim << " ";
         }
         archivo3 << endl;
     }
@@ -205,7 +206,7 @@ void Analisis::targetedPValue(){
     }
 
     cout << "P-value: " << pvalue << " en Eth=" << EBusq[eMin] << " y Ang=" << angBusq[aMin] << endl;
-    cout << "Se observan " << nEvAuger[eMin*ANGBINS+aMin] << " eventos y se esperaban " << 1.0*h_nEvSim[eMin*ANGBINS+aMin] << endl;
+    cout << "Se observan " << nEvAuger[eMin*ANGBINS+aMin] << " eventos y se esperaban " << 1.0*h_nEvSim[eMin*ANGBINS+aMin]/nSim << endl;
 }
 
 __global__ void kernelPostTrial(int **nEvSimArray, int nAuger, RayoCosmico *evAuger, float *EBusq, coordEc obj, int nSim){
@@ -230,7 +231,7 @@ __global__ void kernelPostTrial_2(float *postTrial, int **nEvSimArray, float pva
     int idxSim = threadIdx.x + blockIdx.x * blockDim.x;
     if(idxSim >= nSim) return;
     int *nEvSim = nEvSimArray[idxSim];
-    sumarCumulativo(nEvSim,EBINS,ANGBINS);  
+    sumarCumulativo(nEvSim,EBINS,ANGBINS);  //usar algebra lineal (F(x,y)=d^2/dxdy p(x,y), SPARSE) o Fourier
     //Comparacion entre la simulacion y los valores medios obtenidos en p-value
     float localMin = 1.0;
     float prob;
@@ -349,16 +350,17 @@ void Analisis::porRigidez(){
     float alphaObj = ang_a_rad(201.4), deltaObj = ang_a_rad(-43.0);
     coordEc obj{alphaObj, deltaObj};
 
-    ifstream archivo("../Datos/datos2022_41EeV_R_5.dat");
-    float ra, dec, E, R;
+    ifstream archivo("../Datos/AixNet/datos2022_38EeV_R_5.dat");
+    float ra, dec, E, R, th;
     int binth;
     int Nbinsth = 5; //la cantidad de bins que separo en sen2(th)
     vector<RayoCosmico> datosAuger_bin[Nbinsth+1];
-    while(archivo >> ra >> dec >> E >> R >> binth){
+    while(archivo >> ra >> dec >> E >> R >> th >> binth){
         // if(E < 41.0) continue;
         RayoCosmico rc;
         rc.posTierra = {ang_a_rad(ra), ang_a_rad(dec)};
         rc.E = E;
+        rc.th = th;
         datosAuger_bin[binth].push_back(rc);
         nAuger++; //! ojo que esto deberia ver que no se solape con cargarDatosAuger();
     }
@@ -366,27 +368,27 @@ void Analisis::porRigidez(){
     int N = nAuger - datosAuger_bin[0].size();
     cout << "Datos con rigidez: " << N << endl;
 
+    int evPorBin[Nbinsth+1];
+    for(int i = 0; i <= Nbinsth; i++) evPorBin[i] = datosAuger_bin[i].size();
+
     float* d_EBusq;
     CUDA_CALL(cudaMalloc(&d_EBusq, EBINS*sizeof(float)));
     CUDA_CALL(cudaMemcpy(d_EBusq, EBusq, EBINS*sizeof(float), cudaMemcpyHostToDevice));
 
-    pvalueData pv = {2.1e-7, 41.0, 27.0}; //!
+    pvalueData pv = {2.1e-7, 38.0, 27.0}; //!
 
-    ofstream archivo2("Resultados/pvalues_41_R_5_3.dat");
+    ofstream archivo2("Resultados/AixNet/pvalues_R_5.dat");
     //loop sobre porcentaje de livianos que voy a descartar
-    int evASacar_prev = 0;
     int sacados = 0; //como la division en bins puede no ser entera, cuento cuantos eventos saque
-    for(int p = 0; p <= 100; p += 10){
-        int evASacar = (1.0*p/100)*N + 0.5; //numero de eventos a sacar
-        // int evASacar = ((1.0*p/100)*N + 0.5)/Nbinsth + 0.5; //numero de eventos a sacar por bin
+    vector<float> fracs = {0,0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1.0};
+    for(int p = 0; p < fracs.size(); p++){
         if(p != 0){ //! no me gusta todo esto asi, ver de mejorar
             for(int bin = 1; bin <= Nbinsth; bin++){
-                for(int i = 0; i < (evASacar - evASacar_prev)/Nbinsth + 0.5; i++){
+                for(int i = fracs[p-1]*evPorBin[bin]; i < fracs[p]*evPorBin[bin]; i++){
                     if(datosAuger_bin[bin].size() != 0) datosAuger_bin[bin].pop_back(), sacados++;
                 }
             }
         }
-        evASacar_prev = sacados;
         int nAuger_2 = nAuger - sacados;
         int n_ = 0;
         RayoCosmico *datosAuger = new RayoCosmico[nAuger_2];
@@ -396,6 +398,7 @@ void Analisis::porRigidez(){
                 n_++;
             }
         }
+        calcularFraccionVerticales(datosAuger, nAuger_2);
         RayoCosmico *d_evAuger;
         CUDA_CALL(cudaMalloc(&d_evAuger, nAuger_2*sizeof(RayoCosmico)));
         CUDA_CALL(cudaDeviceSynchronize());
@@ -408,10 +411,6 @@ void Analisis::porRigidez(){
         datoSims *nEvSim;
         CUDA_CALL(cudaMalloc(&nEvSim, EBINS*ANGBINS*sizeof(datoSims)));
         CUDA_CALL(cudaMemset(nEvSim, 0, EBINS*ANGBINS*sizeof(datoSims)));
-        // for(int n = 0; n < nSim; n++){ //! hace falta generarlo para cada porcentaje? capaz puedo usar el mismo
-        //     calcularHistograma<<<(nAuger_2 + 255) / 256, 256>>>(nAuger_2, d_evAuger, nEvSim, d_EBusq, obj, nSim);
-        //     cudaDeviceSynchronize();
-        // }
         int numThreads = 256; //ver de variar este num
         dim3 threadsPerBlock(numThreads);
         dim3 numBlocks(nSim,(nAuger + numThreads - 1)/numThreads);
@@ -423,12 +422,13 @@ void Analisis::porRigidez(){
         int ebin_pv = pv.Eth - EBusq[0];
         int angbin = angBin(pv.ang) - 1; // el -1 es porque el angulo es el limite superior del bin
         int idx = ebin_pv*ANGBINS + angbin;
-        float nEsp = h_nEvSim[idx];
+        float nEsp = 1.0*h_nEvSim[idx]/nSim;
         int nObs = nEvAuger_2[idx];
         float pvalue_2;
         if(nObs != 0) pvalue_2 = binomialProbabilityGreaterThan(nEvxE_2[ebin_pv], nObs, nEsp/nEvxE_2[ebin_pv]);
         else pvalue_2 = 1.0;
         cout << "Porcentaje: " << 100.0*sacados/N << "% | nEv: " << nAuger_2 << " | p-value: " << pvalue_2 << endl;
+        cout << "nEsp: " << nEsp << " | nObs: " << nObs << endl;
         archivo2 << 1.0*sacados/N << " " << pvalue_2 << endl;
         free(datosAuger);
         CUDA_CALL(cudaFree(d_evAuger));
