@@ -63,7 +63,7 @@ __host__ __device__ void sumarCumulativo(float *vec, int nbins1, int nbins2){
 
 
 // Función para calcular la probabilidad de obtener más de x éxitos
-__host__ __device__ double binomialProbabilityGreaterThan(int n, int x, double p){
+__host__ __device__ double binomialProbabilityGreaterThan(int n, int x, double p){ //! INEFICIENTE
     // P(X = x) usando la fórmula directa
     double prob = 1.0;
     for (int i = 0; i < x; ++i)
@@ -79,3 +79,4 @@ __host__ __device__ double binomialProbabilityGreaterThan(int n, int x, double p
 
     return sum;
 }
+

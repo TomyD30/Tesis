@@ -5,11 +5,11 @@
 #define ANGBINS 42
 #define EBINS 49
 
-struct RayoCosmico2{ //temporal
-    coordEc posTierra;
-    float E;
-    float R;
-    int binth;
+struct RayosCosmicos{ //! Usar estructura de arrays en vez de arrays de estructuras
+    int n;
+    float *E;
+    float *th;
+    coordEc *posTierra;
 };
 
 struct pvalueData{
