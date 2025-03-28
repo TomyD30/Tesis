@@ -13,6 +13,17 @@
 
 #define M_PI 3.14159265358979323846
 
+#define CUDA_CALL(call) \
+do { \
+    cudaError_t err = call; \
+    if(err != cudaSuccess) { \
+        fprintf(stderr, "CUDA error in file '%s' in line %i: %s.\n", \
+                __FILE__, __LINE__, cudaGetErrorString(err)); \
+        exit(EXIT_FAILURE); \
+    } \
+} while (0)
+
+
 using namespace std;
 
 typedef unsigned long long datoSims;

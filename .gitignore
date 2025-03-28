@@ -1,5 +1,6 @@
-otros.ipynb
+*.ipynb
 .vscode/
 Datos/
 *.exe
 C++/Resultados
+Resultados/

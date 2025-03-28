@@ -8,8 +8,8 @@
 struct RayosCosmicos{ //! Usar estructura de arrays en vez de arrays de estructuras
     int n;
     float *E;
-    float *th;
-    coordEc *posTierra;
+    float *th; // en radianes
+    coordEc *posTierra; // en radianes
 };
 
 struct pvalueData{
@@ -21,8 +21,6 @@ class Analisis{
     private:
         int nAuger; //numero de eventos observados en Auger
         int nEvxE[EBINS]; //numero de eventos observados en Auger por bin de energia
-
-        RayoCosmico *evAuger;
 
         int nSim; //numero de simulaciones isotropicas
 
@@ -37,16 +35,17 @@ class Analisis{
     public:
         Analisis(int);
 
-        //Lee los datos del archivo asumiendo formato ra | dec | E y energia decreciente
-        void cargarDatosAuger(string, float);
+        //Lee los datos del archivo para E>=Emin asumiendo formato ra | dec | th | E y guarda en estructura de RayosCosmicos
+        RayosCosmicos* cargarDatosAuger(string archivo, float Emin);
 
-        __host__ __device__ void separarEventos(coordEc obj, int* nEvxEyA); //Separa los eventos del Auger en los bins de energia y angulo separado del obj
+        //Separa los eventos dado por *evsAuger en bins de energia y angulo respecto a obj y lo guarda en nEvxEyA
+        __host__ __device__ void separarEventos(coordEc obj, RayosCosmicos *evsAuger, int* nEvxEyA);
 
-        void targetedPValue(); //Calcula p-value centrado en un objeto
-        void targetedPenalization(); //Hace la penalizacion en el estudio targeted
+        void targetedPValue(RayosCosmicos*); //Calcula p-value centrado en un objeto
+        void targetedPenalization(RayosCosmicos*); //Hace la penalizacion en el estudio targeted
 
         void separarEventos2(coordEc obj, int* nEvxEyA, RayoCosmico*,int); //temporal
-        void calcularnEvxE(int*, RayoCosmico*,int);
+        void calcularnEvxE(int*, float*,int);
         void porRigidez();
 };
 
