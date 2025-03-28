@@ -19,6 +19,7 @@ void inicializarNumerosAleatorios();
 __device__ void inicializarNumerosAleatorios(int seed_);
 
 // Calcula la fraccion de eventos verticales en los datos
+void calcularFraccionVerticales(float *thsAuger, int nAuger);
 void calcularFraccionVerticales(RayoCosmico*, int);
 
 __device__ coordEc angsIsotropicos();

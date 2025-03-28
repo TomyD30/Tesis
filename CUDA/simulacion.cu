@@ -50,11 +50,20 @@ __device__ int seed;
 void inicializarNumerosAleatorios(){
     int seed_ = time(NULL);
     cudaMemcpyToSymbol(seed, &seed_, sizeof(int));
-}
+} //aclarar cuando hay que usar cada una
 __device__ void inicializarNumerosAleatorios(int seed_){
     seed = seed_;
 }
 
+void calcularFraccionVerticales(float *thsAuger, int nAuger){
+    float f_ = 0.0;
+    for(int i = 0; i < nAuger; i++){
+        if(thsAuger[i] < 60.0/180.0*M_PI) f_++;
+    }
+    f_ /= 1.0*nAuger;
+    cout << "Fraccion de verticales: " << f_ << endl;
+    cudaMemcpyToSymbol(f, &f_, sizeof(float));
+}
 void calcularFraccionVerticales(RayoCosmico *datosAuger, int nAuger){
     float f_ = 0.0;
     for(int i = 0; i < nAuger; i++){

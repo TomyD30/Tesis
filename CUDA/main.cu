@@ -3,7 +3,6 @@
 
 int main(int argc, char* argv[]){
     int nSim = atoi(argv[1]);
-    // if(nSim > 5E8) cout << "Ojo con problemas numericos", exit(0);
 
     int device;
     cudaGetDevice(&device);
@@ -22,17 +21,17 @@ int main(int argc, char* argv[]){
     start = clock();
 
     Analisis analisis(nSim);
-    // analisis.cargarDatosAuger(NArchivoAuger, 32.0);
+    analisis.cargarDatosAuger(NArchivoAuger, 32.0);
     
     // start_pv = clock();
-    // analisis.targetedPValue();
+    analisis.targetedPValue();
     // end_pv = clock();
 
     // start_pt = clock();
     // analisis.targetedPenalization();
     // end_pt = clock();
 
-    analisis.porRigidez();
+    // analisis.porRigidez();
     
     end = clock();
     double time_taken = double(end - start) / double(CLOCKS_PER_SEC);

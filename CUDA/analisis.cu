@@ -2,16 +2,6 @@
     Codigo que va a contener todos los analisis
 */
 
-#define CUDA_CALL(call) \
-do { \
-    cudaError_t err = call; \
-    if(err != cudaSuccess) { \
-        fprintf(stderr, "CUDA error in file '%s' in line %i: %s.\n", \
-                __FILE__, __LINE__, cudaGetErrorString(err)); \
-        exit(EXIT_FAILURE); \
-    } \
-} while (0)
-
 #include "analisis.cuh"
 
 void Analisis::cargarDatosAuger(string NarchivoAuger , float Emin){
@@ -124,7 +114,7 @@ void Analisis::targetedPValue(){
     dim3 threadsPerBlock(numThreads);
     dim3 numBlocks(nSim,(nAuger + numThreads - 1)/numThreads); //si me quedo con esto, deberia hacer algo que me eliga inteligentemente la cantidad de bloques para no tener problemas
     calcularHistograma<<<numBlocks,threadsPerBlock>>>(nAuger, d_evAuger, nEvSim, d_EBusq, obj, nSim);
-    cudaDeviceSynchronize();
+    CUDA_CALL(cudaDeviceSynchronize());
 
     datoSims *h_nEvSim = new datoSims[EBINS*ANGBINS]; //esto es temporal, se que es mejor hacer todo en el device
     CUDA_CALL(cudaMemcpy(h_nEvSim, nEvSim, EBINS*ANGBINS*sizeof(datoSims), cudaMemcpyDeviceToHost));
