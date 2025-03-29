@@ -49,8 +49,8 @@ const float latitudPierreAuger = -35.2/180.0*M_PI;
 // Funcion que calcula la declinacion dados los angulos de incidencia respecto al observatorio
 __device__ float declinacion(float theta, float phi);
 
+void k_sumarCumulativo(hist *vec, int nbins1, int nbins2);
 __host__ __device__  void sumarCumulativo(int*,int,int);
 __host__ __device__  void sumarCumulativo(hist*,int,int);
-__host__ __device__  void sumarCumulativo(float*,int,int);
 
 __host__ __device__  double binomialProbabilityGreaterThan(int n, int x, double p);

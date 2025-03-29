@@ -123,13 +123,14 @@ void Analisis::targetedPValue(){
     dim3 numBlocks(nSim,(nAuger + NUMTHREADS - 1)/NUMTHREADS); //si me quedo con esto, deberia hacer algo que me eliga inteligentemente la cantidad de bloques para no tener problemas
     calcularHistograma<<<numBlocks,threadsPerBlock>>>(nAuger, d_energias, nEvSim, d_EBusq, obj);
     CUDA_CALL(cudaDeviceSynchronize());
+    k_sumarCumulativo(nEvSim,EBINS,ANGBINS);
 
     // Copio el histograma obtenido al host
     hist *h_nEvSim = new hist[EBINS*ANGBINS]; //esto es temporal, se que es mejor hacer todo en el device
     CUDA_CALL(cudaMemcpy(h_nEvSim, nEvSim, EBINS*ANGBINS*sizeof(hist), cudaMemcpyDeviceToHost));
     cudaFree(nEvSim);
     // sumo lo que falta (cumulativo)
-    sumarCumulativo(h_nEvSim,EBINS,ANGBINS);
+    // sumarCumulativo(h_nEvSim,EBINS,ANGBINS);
 
     // Calculo el numero de eventos por bin de energia en los datos del Auger
     int *nEvxE = new int[EBINS]();

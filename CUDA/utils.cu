@@ -33,6 +33,32 @@ __device__ float declinacion(float theta, float phi){
     return asin(sen_delta);
 }
 
+__global__ void sumarCumulativoAngulos(hist *vec, int nbins1, int nbins2){
+    int e = blockIdx.x*blockDim.x + threadIdx.x;
+    if(e >= nbins1) return;
+    for(int a = 1; a < nbins2; a++) vec[e*nbins2 + a] += vec[e*nbins2 + (a-1)]; //sumo el angulo anterior
+}
+__global__ void sumarCumulativoEnergias(hist *vec, int nbins1, int nbins2){
+    int a = blockIdx.x*blockDim.x + threadIdx.x;
+    if(a >= nbins2) return;
+    for(int e = 1; e < nbins1; e++) vec[e*nbins2 + a] += vec[(e-1)*nbins2 + a]; //sumo el threshold superior
+}
+void k_sumarCumulativo(hist *vec, int nbins1, int nbins2){ //THRUST
+    sumarCumulativoAngulos<<<(nbins1+NUMTHREADS-1)/NUMTHREADS,NUMTHREADS>>>(vec,nbins1,nbins2);
+    CUDA_CALL(cudaDeviceSynchronize());
+    sumarCumulativoEnergias<<<(nbins2+NUMTHREADS-1)/NUMTHREADS,NUMTHREADS>>>(vec,nbins1,nbins2);
+    CUDA_CALL(cudaDeviceSynchronize());
+    cudaDeviceSynchronize();
+}
+__host__ __device__ void sumarCumulativo(hist *vec, int nbins1, int nbins2){
+    for(int e = 0 ; e < nbins1 ; e++){
+        for(int a = 0 ; a < nbins2 ; a++){
+            if(a > 0) vec[e*nbins2 + a] += vec[e*nbins2 + (a-1)]; //sumo el angulo anterior
+            if(e > 0) vec[e*nbins2 + a] += vec[(e-1)*nbins2 + a]; //sumo el threshold superior
+            if(a > 0 && e > 0) vec[e*nbins2 + a] -= vec[(e-1)*nbins2 + a-1]; //esto es para no sumar 2 veces
+        }
+    }
+}
 __host__ __device__ void sumarCumulativo(int *vec, int nbins1, int nbins2){
     for(int e = nbins1-1 ; e >= 0 ; e--){
         for(int a = 0 ; a < nbins2 ; a++){
@@ -42,25 +68,6 @@ __host__ __device__ void sumarCumulativo(int *vec, int nbins1, int nbins2){
         }
     }
 }
-__host__ __device__ void sumarCumulativo(hist *vec, int nbins1, int nbins2){
-    for(int e = nbins1-1 ; e >= 0 ; e--){
-        for(int a = 0 ; a < nbins2 ; a++){
-            if(a > 0) vec[e*nbins2 + a] += vec[e*nbins2 + (a-1)]; //sumo el angulo anterior
-            if(e < nbins1-1) vec[e*nbins2 + a] += vec[(e+1)*nbins2 + a]; //sumo el threshold superior
-            if(a > 0 && e < nbins1-1) vec[e*nbins2 + a] -= vec[(e+1)*nbins2 + a-1]; //esto es para no sumar 2 veces
-        }
-    }
-}
-__host__ __device__ void sumarCumulativo(float *vec, int nbins1, int nbins2){
-    for(int e = nbins1-1 ; e >= 0 ; e--){
-        for(int a = 0 ; a < nbins2 ; a++){
-            if(a > 0) vec[e*nbins2 + a] += vec[e*nbins2 + (a-1)]; //sumo el angulo anterior
-            if(e < nbins1-1) vec[e*nbins2 + a] += vec[(e+1)*nbins2 + a]; //sumo el threshold superior
-            if(a > 0 && e < nbins1-1) vec[e*nbins2 + a] -= vec[(e+1)*nbins2 + a-1]; //esto es para no sumar 2 veces
-        }
-    }
-}
-
 
 // Función para calcular la probabilidad de obtener más de x éxitos
 __host__ __device__ double binomialProbabilityGreaterThan(int n, int x, double p){ //! INEFICIENTE
