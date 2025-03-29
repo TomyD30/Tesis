@@ -173,7 +173,7 @@ void Analisis::targetedPValue(RayosCosmicos *datosAuger){
     cout << "Se observan " << nEvAuger[eMin*ANGBINS+aMin] << " eventos y se esperaban " << 1.0*h_nEvSim[eMin*ANGBINS+aMin]/nSim << endl;
 }
 
-__global__ void kernelPostTrial(int **nEvSimArray, int nAuger, RayoCosmico *evAuger, float *EBusq, coordEc obj, int nSim){
+__global__ void calcularHistogramas(int **nEvSimArray, int nAuger, RayoCosmico *evAuger, float *EBusq, coordEc obj, int nSim){
     int idxSim = blockIdx.x;
     int idxEv = threadIdx.x + blockIdx.y * blockDim.x;
     if(idxSim >= nSim or idxEv >= nAuger) return;
@@ -187,42 +187,31 @@ __global__ void kernelPostTrial(int **nEvSimArray, int nAuger, RayoCosmico *evAu
     if(angbin < ANGBINS) atomicAdd(&nEvSim[e*ANGBINS + angbin],1); //primero solo sumo en el bin limite y despues sumo lo que falta
 }
 //! separo la funcion en 2 porque si no no puedo sumar cumulativo (preguntar esto)
-__global__ void kernelPostTrial_2(float *postTrial, int **nEvSimArray, float pvalue, float *nEsp, int *nEvxE, int nSim){
+__global__ void calcularPostTrial(float *postTrial, int **nEvSimArray, float pvalue, float *probs, int nSim){
     int idxSim = threadIdx.x + blockIdx.x * blockDim.x;
     if(idxSim >= nSim) return;
     int *nEvSim = nEvSimArray[idxSim];
     sumarCumulativo(nEvSim,EBINS,ANGBINS);  //! usar algebra lineal (F(x,y)=d^2/dxdy p(x,y), SPARSE) o Fourier
-    // //Comparacion entre la simulacion y los valores medios obtenidos en p-value
-    // float localMin = 1.0;
-    // float prob;
-    // for(int e = 0; e < EBINS; e++){ //! podria hacer esto kernel y usar shared memory entre bins de energia
-    //     for(int a = 0; a < ANGBINS; a++){
-    //         int nObs = nEvSim[e*ANGBINS + a]; 
-    //         // (Cen A) probabilidad binomial de observar nObs o mas eventos en una distribucion isotropica
-    //         // if(nObs != 0) prob = binomialProbabilityGreaterThan(nEvxE[e], nObs, nEsp[e*ANGBINS + a]/nEvxE[e]); //? cual es el n de la binomial y por que  
-    //         // else prob = 1.0;
-    //         prob = 1.0;
-    //         if(prob < localMin) localMin = prob;
-    //     }
-    // }
-    // if(localMin <= pvalue) atomicAdd(&postTrial[0],1.0/nSim);
+    //Comparacion entre la simulacion y los valores medios obtenidos en p-value
+    float localMin = 1.0;
+    float prob;
+    for(int e = 0; e < EBINS; e++){ //! podria hacer esto kernel y usar shared memory entre bins de energia
+        for(int a = 0; a < ANGBINS; a++){
+            int nObs = nEvSim[e*ANGBINS + a]; 
+            prob = probs[nObs*EBINS*ANGBINS + e*ANGBINS + a];
+            if(prob < localMin) localMin = prob;
+        }
+    }
+    if(localMin <= pvalue) atomicAdd(&postTrial[0],1.0/nSim);
 }
-// void PostTrial_3(){
-//     //Comparacion entre la simulacion y los valores medios obtenidos en p-value
-//     float localMin = 1.0;
-//     float prob;
-//     for(int e = 0; e < EBINS; e++){ //! podria hacer esto kernel y usar shared memory entre bins de energia
-//         for(int a = 0; a < ANGBINS; a++){
-//             int nObs = nEvSim[e*ANGBINS + a]; 
-//             // (Cen A) probabilidad binomial de observar nObs o mas eventos en una distribucion isotropica
-//             // if(nObs != 0) prob = binomialProbabilityGreaterThan(nEvxE[e], nObs, nEsp[e*ANGBINS + a]/nEvxE[e]); //? cual es el n de la binomial y por que  
-//             // else prob = 1.0;
-//             prob = 1.0;
-//             if(prob < localMin) localMin = prob;
-//         }
-//     }
-//     if(localMin <= pvalue) atomicAdd(&postTrial[0],1.0/nSim);
-// }
+__global__ void precalcularProbBin(float *prob, int nObsMax, float *nEsp, int *nEvxE){
+    int e = blockIdx.x;
+    int a = blockIdx.y;
+    int nObs = threadIdx.x;
+    if(nObs >= nObsMax) return;
+    if(nObs != 0) prob[nObs*EBINS*ANGBINS + e*ANGBINS + a] = binomialProbabilityGreaterThan(nEvxE[e], nObs, nEsp[e*ANGBINS + a]/nEvxE[e]);
+    else prob[nObs*EBINS*ANGBINS + e*ANGBINS+a] = 1.0;
+}
 
 void Analisis::targetedPenalization(RayosCosmicos *datosAuger){
     // Coordenadas del objeto a estudiar
@@ -237,10 +226,19 @@ void Analisis::targetedPenalization(RayosCosmicos *datosAuger){
             archivo >> nEsp[idx];
         }
     }
-
     float *d_nEsp;
     CUDA_CALL(cudaMalloc(&d_nEsp, EBINS*ANGBINS*sizeof(float)));
     CUDA_CALL(cudaMemcpy(d_nEsp, nEsp, EBINS*ANGBINS*sizeof(float), cudaMemcpyHostToDevice));
+
+    int* d_nEvxE;
+    CUDA_CALL(cudaMalloc(&d_nEvxE, EBINS*sizeof(int)));
+    CUDA_CALL(cudaMemcpy(d_nEvxE, nEvxE, EBINS*sizeof(int), cudaMemcpyHostToDevice));
+
+    float *probs;
+    int nObsMax = 1024; //deberia chequear que este numero siempre sea suficiente (1024 porque es el numero max de threads por bloque)
+    CUDA_CALL(cudaMalloc(&probs, nObsMax*EBINS*ANGBINS*sizeof(float)));
+    dim3 numBlocks(EBINS,ANGBINS);
+    precalcularProbBin<<<numBlocks,nObsMax>>>(probs, nObsMax, d_nEsp, nEvxE);
 
     RayoCosmico *d_evAuger;
     CUDA_CALL(cudaMalloc(&d_evAuger, nAuger*sizeof(RayoCosmico)));
@@ -250,10 +248,6 @@ void Analisis::targetedPenalization(RayosCosmicos *datosAuger){
     float* d_EBusq;
     CUDA_CALL(cudaMalloc(&d_EBusq, EBINS*sizeof(float)));
     CUDA_CALL(cudaMemcpy(d_EBusq, EBusq, EBINS*sizeof(float), cudaMemcpyHostToDevice));
-
-    int* d_nEvxE;
-    CUDA_CALL(cudaMalloc(&d_nEvxE, EBINS*sizeof(int)));
-    CUDA_CALL(cudaMemcpy(d_nEvxE, nEvxE, EBINS*sizeof(int), cudaMemcpyHostToDevice));
 
     //Loop sobre el numero de simulaciones isotropicas
     //los datos se guardan en un formato pensando en una matriz donde cada fila es la energia y las columnas los angulos
@@ -267,14 +261,14 @@ void Analisis::targetedPenalization(RayosCosmicos *datosAuger){
     }
     int numThreads = 256; //ver de variar este num y definirlo como global
     dim3 threadsPerBlock(numThreads);
-    dim3 numBlocks(nSim,(nAuger + numThreads - 1)/numThreads);
-    kernelPostTrial<<<numBlocks,threadsPerBlock>>>(d_nEvSimArray, nAuger, d_evAuger, d_EBusq, obj, nSim);
+    dim3 numBlocks2(nSim,(nAuger + numThreads - 1)/numThreads);
+    calcularHistogramas<<<numBlocks2,threadsPerBlock>>>(d_nEvSimArray, nAuger, d_evAuger, d_EBusq, obj, nSim);
     CUDA_CALL(cudaDeviceSynchronize());
 
     float *postTrial;
     CUDA_CALL(cudaMalloc(&postTrial, 1*sizeof(float)));
     CUDA_CALL(cudaMemset(postTrial, 0, 1*sizeof(float)));
-    kernelPostTrial_2<<<(nSim+numThreads-1)/numThreads,numThreads>>>(postTrial, d_nEvSimArray, pvalue, d_nEsp, d_nEvxE, nSim);
+    calcularPostTrial<<<(nSim+numThreads-1)/numThreads,numThreads>>>(postTrial, d_nEvSimArray, pvalue, probs, nSim);
     CUDA_CALL(cudaDeviceSynchronize());
 
     float *h_postTrial = new float[1];
