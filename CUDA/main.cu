@@ -21,10 +21,10 @@ int main(int argc, char* argv[]){
     start = clock();
 
     Analisis analisis(nSim);
-    RayosCosmicos *datosAuger = analisis.cargarDatosAuger(NArchivoAuger, 32.0);
+    analisis.cargarDatosAuger(NArchivoAuger, 32.0);
     
     // start_pv = clock();
-    analisis.targetedPValue(datosAuger);
+    analisis.targetedPValue();
     // end_pv = clock();
 
     // start_pt = clock();

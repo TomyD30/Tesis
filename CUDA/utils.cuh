@@ -28,7 +28,7 @@ do { \
 
 using namespace std;
 
-typedef unsigned long long datoSims;
+typedef unsigned long long hist;
 
 struct coordEc{
     double ra , dec; //alpha: ascencion recta , delta: declinacion EN RADIANES!
@@ -50,7 +50,7 @@ const float latitudPierreAuger = -35.2/180.0*M_PI;
 __device__ float declinacion(float theta, float phi);
 
 __host__ __device__  void sumarCumulativo(int*,int,int);
-__host__ __device__  void sumarCumulativo(datoSims*,int,int);
+__host__ __device__  void sumarCumulativo(hist*,int,int);
 __host__ __device__  void sumarCumulativo(float*,int,int);
 
 __host__ __device__  double binomialProbabilityGreaterThan(int n, int x, double p);
