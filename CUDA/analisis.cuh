@@ -54,3 +54,25 @@ __global__ void calcularHistograma(int nEv, float *energias, hist *nEvSim, float
 __global__ void calcularHistogramas(int **nEvSimArray, int nEv, float *energias, float *EBusq, coordEc obj, int nSim);
 // Calcula la penalizacion a partir de los histogramas simulados nEvSimArray
 __global__ void calcularPostTrial(float *postTrial, int **nEvSimArray, float pvalue, float *probs, int nSim);
+
+// class Targeted{
+//     private:
+//         coordEc obj;
+//         struct histTargeted{
+//             float *energias;
+//             __device__ int operator()(int idEv){
+//                 float E = energias[idEv]; //! Ver de usar shared memory aca
+//                 int e = min(energias[idEv] - EBusq[0],EBusq[EBINS-1] - EBusq[0]);
+//                 coordEc posTierra = angsIsotropicos(); //! se podra optimizar algo aca?
+//                 float d = anguloEntreDosPuntos(obj, posTierra)*180/M_PI;
+//                 int angbin = angBin(d);
+//             }
+//         }
+//     public:
+//         Targeted(coordEc obj);
+//         void histogramaDat();
+//         void histogramaSim();
+//         void probs();
+//         void pvalue();
+//         void penalizacion(); 
+// };

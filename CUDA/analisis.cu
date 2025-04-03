@@ -123,9 +123,9 @@ void Analisis::targetedPValue(){
     dim3 numBlocks(nSim,(nAuger + NUMTHREADS - 1)/NUMTHREADS); //si me quedo con esto, deberia hacer algo que me eliga inteligentemente la cantidad de bloques para no tener problemas
     calcularHistograma<<<numBlocks,threadsPerBlock>>>(nAuger, d_energias, nEvSim, d_EBusq, obj);
     CUDA_CALL(cudaDeviceSynchronize());
-    k_sumarCumulativo(nEvSim,EBINS,ANGBINS);
+    k_sumarCumulativo(nEvSim,EBINS,ANGBINS); //sumo lo que falta (cumulativo)
 
-    // Copio el histograma obtenido al host
+    // Copio el histograma obtenido al host (tengo que escribirlo en un archivo)
     hist *h_nEvSim = new hist[EBINS*ANGBINS]; //esto es temporal, se que es mejor hacer todo en el device
     CUDA_CALL(cudaMemcpy(h_nEvSim, nEvSim, EBINS*ANGBINS*sizeof(hist), cudaMemcpyDeviceToHost));
     cudaFree(nEvSim);
@@ -167,7 +167,7 @@ void Analisis::targetedPValue(){
     // Calcula la probabilidad minima
     pvalue = 1.0;
     int eMin, aMin;
-    for(int e = 0; e < EBINS; e++){
+    for(int e = 0; e < EBINS; e++){ // THRUST
         for(int a = 0; a < ANGBINS; a++){
             int idx = e*ANGBINS + a;
             if(prob[idx] < pvalue) pvalue = prob[idx], eMin = e, aMin = a;
