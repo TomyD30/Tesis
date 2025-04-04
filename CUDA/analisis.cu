@@ -178,30 +178,39 @@ void Analisis::targetedPValue(){
     cout << "Se observan " << nEvAuger[eMin*ANGBINS+aMin] << " eventos y se esperaban " << 1.0*h_nEvSim[eMin*ANGBINS+aMin]/nSim << endl;
 }
 
-__global__ void calcularHistogramas(int **nEvSimArray, int nEv, float *energias, float *EBusq, coordEc obj, int nSim){
+__global__ void calcularHistogramas(unsigned int *nEvSims, int nEv, float *energias, float *EBusq, coordEc obj, int nSim){
     int idxSim = blockIdx.x;
     int idxEv = threadIdx.x + blockIdx.y * blockDim.x;
     if(idxSim >= nSim or idxEv >= nEv) return;
 
-    int *nEvSim = nEvSimArray[idxSim];
     float E = energias[idxEv];
     int e = min(E - EBusq[0],EBusq[EBINS-1] - EBusq[0]);
     coordEc posTierra = angsIsotropicos();
     float d = anguloEntreDosPuntos(obj, posTierra)*180/M_PI;
     int angbin = angBin(d);
-    if(angbin < ANGBINS) atomicAdd(&nEvSim[e*ANGBINS + angbin],1); //primero solo sumo en el bin limite y despues sumo lo que falta
+    if(angbin < ANGBINS) atomicAdd(&nEvSims[idxSim*EBINS*ANGBINS + e*ANGBINS + angbin],1);
 }
-__global__ void calcularPostTrial(float *postTrial, int **nEvSimArray, float pvalue, float *probs, int nSim){
+__global__ void sumarCumulativo(unsigned int *vec, int nbins1, int nbins2, int nSim){
     int idxSim = threadIdx.x + blockIdx.x * blockDim.x;
     if(idxSim >= nSim) return;
-    int *nEvSim = nEvSimArray[idxSim];
-    sumarCumulativo(nEvSim,EBINS,ANGBINS);  //! usar algebra lineal (F(x,y)=d^2/dxdy p(x,y), SPARSE) o Fourier
+    for(int e = nbins1-1 ; e >= 0 ; e--){ 
+        for(int a = 0 ; a < nbins2 ; a++){
+            if(a > 0) vec[idxSim*nbins1*nbins2 + e*nbins2 + a] += vec[idxSim*nbins1*nbins2 + e*nbins2 + (a-1)]; //sumo el angulo anterior
+            if(e < nbins1-1) vec[idxSim*nbins1*nbins2 + e*nbins2 + a] += vec[idxSim*nbins1*nbins2 + (e+1)*nbins2 + a]; //sumo el threshold superior
+            if(a > 0 && e < nbins1-1) vec[idxSim*nbins1*nbins2 + e*nbins2 + a] -= vec[idxSim*nbins1*nbins2 + (e+1)*nbins2 + a-1]; //esto es para no sumar 2 veces
+        }
+    }
+}
+__global__ void calcularPostTrial(float *postTrial, unsigned int *nEvSims, float pvalue, float *probs, int nSim){
+    int idxSim = threadIdx.x + blockIdx.x * blockDim.x;
+    if(idxSim >= nSim) return;
+    // sumarCumulativo(nEvSims,EBINS,ANGBINS,nSim);  //! usar algebra lineal (F(x,y)=d^2/dxdy p(x,y), SPARSE) o Fourier
     //Comparacion entre la simulacion y los valores medios obtenidos en p-value
     float localMin = 1.0;
     float prob;
     for(int e = 0; e < EBINS; e++){ //! podria hacer esto kernel y usar shared memory entre bins de energia
         for(int a = 0; a < ANGBINS; a++){
-            int nObs = nEvSim[e*ANGBINS + a]; //! OJO: deberia ver que hago si nObs > nObsMax (seria raro que pase igual)
+            int nObs = nEvSims[idxSim*EBINS*ANGBINS + e*ANGBINS + a]; //! OJO: deberia ver que hago si nObs > nObsMax (seria raro que pase igual)
             prob = probs[nObs*EBINS*ANGBINS + e*ANGBINS + a];
             if(prob < localMin) localMin = prob;
         }
@@ -231,6 +240,7 @@ void Analisis::targetedPenalization(){
             archivo >> nEsp[idx];
         }
     }
+    archivo.close();
     float *d_nEsp;
     CUDA_CALL(cudaMalloc(&d_nEsp, EBINS*ANGBINS*sizeof(float)));
     CUDA_CALL(cudaMemcpy(d_nEsp, nEsp, EBINS*ANGBINS*sizeof(float), cudaMemcpyHostToDevice));
@@ -238,7 +248,7 @@ void Analisis::targetedPenalization(){
     int nAuger = evsAuger.n;
 
     // Calculo el numero de eventos por bin de energia en los datos del Auger
-    int nEvxE[EBINS];
+    int nEvxE[EBINS] = {0}; //esto puede ir directamente en device en este caso
     calcularnEvxE(nEvxE, evsAuger.E, nAuger);
     int* d_nEvxE;
     CUDA_CALL(cudaMalloc(&d_nEvxE, EBINS*sizeof(int)));
@@ -248,7 +258,22 @@ void Analisis::targetedPenalization(){
     int nObsMax = 1024; //deberia chequear que este numero siempre sea suficiente (1024 porque es el numero max de threads por bloque)
     CUDA_CALL(cudaMalloc(&probs, nObsMax*EBINS*ANGBINS*sizeof(float)));
     dim3 numBlocks(EBINS,ANGBINS);
-    precalcularProbBin<<<numBlocks,nObsMax>>>(probs, nObsMax, d_nEsp, nEvxE);
+    precalcularProbBin<<<numBlocks,nObsMax>>>(probs, nObsMax, d_nEsp, d_nEvxE);
+    CUDA_CALL(cudaDeviceSynchronize());
+
+    // float *h_probs = new float[nObsMax*EBINS*ANGBINS];
+    // CUDA_CALL(cudaMemcpy(h_probs, probs, nObsMax*EBINS*ANGBINS*sizeof(float), cudaMemcpyDeviceToHost));
+    // ofstream archivo2("Resultados/probs.dat");
+    // for(int i = 0; i < nObsMax; i++){
+    //     archivo2 << "nObs: " << i << endl;
+    //     for(int e = 0; e < EBINS; e++){
+    //         for(int a = 0; a < ANGBINS; a++){
+    //             archivo2 << h_probs[i*EBINS*ANGBINS + e*ANGBINS + a] << " ";
+    //         }
+    //         archivo2 << endl;
+    //     }
+    //     archivo2 << endl;
+    // }
 
     float *d_energias;
     CUDA_CALL(cudaMalloc(&d_energias, nAuger*sizeof(float)));
@@ -261,30 +286,34 @@ void Analisis::targetedPenalization(){
 
     //Loop sobre el numero de simulaciones isotropicas
     //los datos se guardan en un formato pensando en una matriz donde cada fila es la energia y las columnas los angulos
-    int **d_nEvSimArray;
-    cudaMalloc(&d_nEvSimArray, nSim * sizeof(int*));
-    for (int i = 0; i < nSim; i++) {
-        int *d_nEvSim;
-        cudaMalloc(&d_nEvSim, EBINS * ANGBINS * sizeof(int));
-        cudaMemset(d_nEvSim, 0, EBINS * ANGBINS * sizeof(int));
-        cudaMemcpy(&d_nEvSimArray[i], &d_nEvSim, sizeof(int*), cudaMemcpyHostToDevice);
-    }
+    unsigned int *nEvSims; //aca uso unsigned int por tema de memoria
+    CUDA_CALL(cudaMalloc(&nEvSims, nSim*EBINS*ANGBINS*sizeof(unsigned int))); //igualmente los problemas de memoria aparecen con nSim grande
+    CUDA_CALL(cudaMemset(nEvSims, 0, nSim*EBINS*ANGBINS*sizeof(unsigned int)));
     dim3 threadsPerBlock(NUMTHREADS);
     dim3 numBlocks2(nSim,(nAuger + NUMTHREADS - 1)/NUMTHREADS);
-    calcularHistogramas<<<numBlocks2,threadsPerBlock>>>(d_nEvSimArray, nAuger, d_energias, d_EBusq, obj, nSim);
+    calcularHistogramas<<<numBlocks2,threadsPerBlock>>>(nEvSims, nAuger, d_energias, d_EBusq, obj, nSim);
     CUDA_CALL(cudaDeviceSynchronize());
+    sumarCumulativo<<<(nSim+NUMTHREADS-1)/NUMTHREADS,NUMTHREADS>>>(nEvSims,EBINS,ANGBINS,nSim); //sumo lo que falta (cumulativo)
 
     // Calculo del post-trial
     float *postTrial;
     CUDA_CALL(cudaMalloc(&postTrial, 1*sizeof(float)));
     CUDA_CALL(cudaMemset(postTrial, 0, 1*sizeof(float)));
-    calcularPostTrial<<<(nSim+NUMTHREADS-1)/NUMTHREADS,NUMTHREADS>>>(postTrial, d_nEvSimArray, pvalue, probs, nSim);
+    calcularPostTrial<<<(nSim+NUMTHREADS-1)/NUMTHREADS,NUMTHREADS>>>(postTrial, nEvSims, pvalue, probs, nSim);
     CUDA_CALL(cudaDeviceSynchronize());
 
     float *h_postTrial = new float[1];
     CUDA_CALL(cudaMemcpy(h_postTrial, postTrial, 1*sizeof(float), cudaMemcpyDeviceToHost));
 
     cout << "Post-trial: " << h_postTrial[0] << endl;
+
+    CUDA_CALL(cudaFree(nEvSims));
+    CUDA_CALL(cudaFree(d_energias));
+    CUDA_CALL(cudaFree(d_EBusq));
+    CUDA_CALL(cudaFree(d_nEvxE));
+    CUDA_CALL(cudaFree(d_nEsp));
+    CUDA_CALL(cudaFree(probs));
+    CUDA_CALL(cudaFree(postTrial));
 }
 
 // __global__ void kernelPorRigidez(){

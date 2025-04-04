@@ -49,7 +49,7 @@ void k_sumarCumulativo(hist *vec, int nbins1, int nbins2){ //THRUST
     sumarCumulativoEnergias<<<(nbins2+NUMTHREADS-1)/NUMTHREADS,NUMTHREADS>>>(vec,nbins1,nbins2);
     CUDA_CALL(cudaDeviceSynchronize());
 }
-__host__ __device__ void sumarCumulativo(hist *vec, int nbins1, int nbins2){
+__host__ __device__ void sumarCumulativo(hist *vec, int nbins1, int nbins2){ //aca podria usar la misma logica que arriba y evitarme lo de restar
     for(int e = nbins1-1 ; e >= 0 ; e--){
         for(int a = 0 ; a < nbins2 ; a++){
             if(a > 0) vec[e*nbins2 + a] += vec[e*nbins2 + (a-1)]; //sumo el angulo anterior
