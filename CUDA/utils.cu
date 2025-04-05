@@ -41,7 +41,7 @@ __global__ void sumarCumulativoAngulos(hist *vec, int nbins1, int nbins2){
 __global__ void sumarCumulativoEnergias(hist *vec, int nbins1, int nbins2){
     int a = blockIdx.x*blockDim.x + threadIdx.x;
     if(a >= nbins2) return;
-    for(int e = nbins1-1; e >= 0; e--) vec[e*nbins2 + a] += vec[(e+1)*nbins2 + a]; //sumo el threshold superior
+    for(int e = nbins1-2; e >= 0; e--) vec[e*nbins2 + a] += vec[(e+1)*nbins2 + a]; //sumo el threshold superior
 }
 void k_sumarCumulativo(hist *vec, int nbins1, int nbins2){ //THRUST
     sumarCumulativoAngulos<<<(nbins1+NUMTHREADS-1)/NUMTHREADS,NUMTHREADS>>>(vec,nbins1,nbins2);

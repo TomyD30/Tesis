@@ -190,16 +190,57 @@ __global__ void calcularHistogramas(unsigned int *nEvSims, int nEv, float *energ
     int angbin = angBin(d);
     if(angbin < ANGBINS) atomicAdd(&nEvSims[idxSim*EBINS*ANGBINS + e*ANGBINS + angbin],1);
 }
+__global__ void sumarCumulativoAngulos(unsigned int *vec, int nbins1, int nbins2, int nSim){
+    int idxSim = blockIdx.x;
+    int e = threadIdx.x;
+    if(idxSim >= nSim or e >= nbins1) return;
+    for(int a = 1; a < nbins2; a++) vec[idxSim*nbins1*nbins2 + e*nbins2 + a] += vec[idxSim*nbins1*nbins2 + e*nbins2 + (a-1)]; //sumo el angulo anterior
+}
+__global__ void sumarCumulativoEnergias(unsigned int *vec, int nbins1, int nbins2, int nSim){
+    int idxSim = blockIdx.x;
+    int a = threadIdx.x;
+    if(idxSim >= nSim or a >= nbins2) return;
+    for(int e = nbins1-2; e >= 0; e--) vec[idxSim*nbins1*nbins2 + e*nbins2 + a] += vec[idxSim*nbins1*nbins2 + (e+1)*nbins2 + a]; //sumo el threshold superior
+}
+void k_sumarCumulativo(unsigned int *vec, int nbins1, int nbins2, int nSim){ //THRUST
+    sumarCumulativoAngulos<<<nSim,NUMTHREADS>>>(vec,nbins1,nbins2,nSim);
+    CUDA_CALL(cudaDeviceSynchronize());
+    sumarCumulativoEnergias<<<nSim,NUMTHREADS>>>(vec,nbins1,nbins2,nSim);
+    CUDA_CALL(cudaDeviceSynchronize());
+}
 __global__ void sumarCumulativo(unsigned int *vec, int nbins1, int nbins2, int nSim){
     int idxSim = threadIdx.x + blockIdx.x * blockDim.x;
     if(idxSim >= nSim) return;
-    for(int e = nbins1-1 ; e >= 0 ; e--){ 
-        for(int a = 0 ; a < nbins2 ; a++){
-            if(a > 0) vec[idxSim*nbins1*nbins2 + e*nbins2 + a] += vec[idxSim*nbins1*nbins2 + e*nbins2 + (a-1)]; //sumo el angulo anterior
-            if(e < nbins1-1) vec[idxSim*nbins1*nbins2 + e*nbins2 + a] += vec[idxSim*nbins1*nbins2 + (e+1)*nbins2 + a]; //sumo el threshold superior
-            if(a > 0 && e < nbins1-1) vec[idxSim*nbins1*nbins2 + e*nbins2 + a] -= vec[idxSim*nbins1*nbins2 + (e+1)*nbins2 + a-1]; //esto es para no sumar 2 veces
+    for(int e = 0 ; e < nbins1 ; e++){ 
+        for(int a = 1 ; a < nbins2 ; a++){
+            vec[idxSim*nbins1*nbins2 + e*nbins2 + a] += vec[idxSim*nbins1*nbins2 + e*nbins2 + (a-1)]; //sumo el angulo anterior
         }
     }
+    for(int a = 0 ; a < nbins2 ; a++){
+        for(int e = nbins1-2 ; e >= 0 ; e--){
+            vec[idxSim*nbins1*nbins2 + e*nbins2 + a] += vec[idxSim*nbins1*nbins2 + (e+1)*nbins2 + a]; //sumo el threshold superior
+        }
+    }
+}
+
+__global__ void sumarCumulativoAngulos(unsigned int *vec, int nbins1, int nbins2){
+    int e = blockIdx.x*blockDim.x + threadIdx.x;
+    if(e >= nbins1) return;
+    for(int a = 1; a < nbins2; a++) vec[e*nbins2 + a] += vec[e*nbins2 + (a-1)]; //sumo el angulo anterior
+}
+__global__ void sumarCumulativoEnergias(unsigned int *vec, int nbins1, int nbins2){
+    int a = blockIdx.x*blockDim.x + threadIdx.x;
+    if(a >= nbins2) return;
+    for(int e = nbins1-1; e >= 0; e--) vec[e*nbins2 + a] += vec[(e+1)*nbins2 + a]; //sumo el threshold superior
+}
+void k_sumarCumulativo(unsigned int *vec, int nbins1, int nbins2){ //THRUST
+    sumarCumulativoAngulos<<<(nbins1+NUMTHREADS-1)/NUMTHREADS,NUMTHREADS>>>(vec,nbins1,nbins2);
+    cudaDeviceSynchronize();
+    sumarCumulativoEnergias<<<(nbins2+NUMTHREADS-1)/NUMTHREADS,NUMTHREADS>>>(vec,nbins1,nbins2);
+    cudaDeviceSynchronize();
+}
+void k_sumarCumulativo2(unsigned int *vec, int nbins1, int nbins2, int nSim){
+    for(int idxSim = 0; idxSim < nSim; idxSim++) k_sumarCumulativo(vec + idxSim*nbins1*nbins2, nbins1, nbins2);
 }
 __global__ void calcularPostTrial(float *postTrial, unsigned int *nEvSims, float pvalue, float *probs, int nSim){
     int idxSim = threadIdx.x + blockIdx.x * blockDim.x;
@@ -293,7 +334,9 @@ void Analisis::targetedPenalization(){
     dim3 numBlocks2(nSim,(nAuger + NUMTHREADS - 1)/NUMTHREADS);
     calcularHistogramas<<<numBlocks2,threadsPerBlock>>>(nEvSims, nAuger, d_energias, d_EBusq, obj, nSim);
     CUDA_CALL(cudaDeviceSynchronize());
-    sumarCumulativo<<<(nSim+NUMTHREADS-1)/NUMTHREADS,NUMTHREADS>>>(nEvSims,EBINS,ANGBINS,nSim); //sumo lo que falta (cumulativo)
+    // sumarCumulativo<<<(nSim+NUMTHREADS-1)/NUMTHREADS,NUMTHREADS>>>(nEvSims,EBINS,ANGBINS,nSim); //sumo lo que falta (cumulativo)
+    // CUDA_CALL(cudaDeviceSynchronize());
+    k_sumarCumulativo(nEvSims,EBINS,ANGBINS,nSim); //sumo lo que falta (cumulativo)
 
     // Calculo del post-trial
     float *postTrial;
