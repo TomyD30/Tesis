@@ -46,13 +46,9 @@ __device__ float theta_minV = 0.0 , theta_maxV = 1.0/3.0 * M_PI; //angulo cenita
 __device__ float theta_minI = 1.0/3.0 * M_PI , theta_maxI = 4.0/9.0 * M_PI; //angulo cenital minimo y maximo para cascadas inclinadas
 
 
-__device__ int seed;
-void inicializarNumerosAleatorios(){
-    int seed_ = time(NULL);
-    cudaMemcpyToSymbol(seed, &seed_, sizeof(int));
-} //aclarar cuando hay que usar cada una
-__device__ void inicializarNumerosAleatorios(int seed_){
-    seed = seed_;
+__device__ unsigned long long seed;
+void inicializarNumerosAleatorios(unsigned long long seed_){
+    cudaMemcpyToSymbol(seed, &seed_, sizeof(unsigned long long));
 }
 
 void calcularFraccionVerticales(float *thsAuger, int nAuger){

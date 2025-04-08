@@ -10,7 +10,7 @@ int main(int argc, char* argv[]){
     cudaGetDeviceProperties(&deviceProp, device);
     if(nSim >= deviceProp.maxGridSize[0]) cout << "Maximo tamaño de grilla excedido", exit(0);
 
-    inicializarNumerosAleatorios();
+    inicializarNumerosAleatorios(time(NULL));
 
     string NArchivoAuger = "../Datos/datos2022_32EeV.dat";
 

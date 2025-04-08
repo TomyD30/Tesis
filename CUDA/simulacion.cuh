@@ -15,8 +15,7 @@ class Simulacion{
         __device__ RayoCosmico RCisotropico();
 };
 
-void inicializarNumerosAleatorios();
-__device__ void inicializarNumerosAleatorios(int seed_);
+void inicializarNumerosAleatorios(unsigned long long seed_);
 
 // Calcula la fraccion de eventos verticales en los datos
 void calcularFraccionVerticales(float *thsAuger, int nAuger);
