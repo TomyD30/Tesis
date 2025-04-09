@@ -33,22 +33,43 @@ __device__ float declinacion(float theta, float phi){
     return asin(sen_delta);
 }
 
-__global__ void sumarCumulativoAngulos(hist *vec, int nbins1, int nbins2){
-    int e = blockIdx.x*blockDim.x + threadIdx.x;
-    if(e >= nbins1) return;
-    for(int a = 1; a < nbins2; a++) vec[e*nbins2 + a] += vec[e*nbins2 + (a-1)]; //sumo el angulo anterior
+namespace kernels{
+    __global__ void sumarCumulativoAngulos(histG *vec, int nbins1, int nbins2){
+        int e = blockIdx.x*blockDim.x + threadIdx.x;
+        if(e >= nbins1) return;
+        for(int a = 1; a < nbins2; a++) vec[e*nbins2 + a] += vec[e*nbins2 + (a-1)]; //sumo el angulo anterior
+    }
+    __global__ void sumarCumulativoEnergias(histG *vec, int nbins1, int nbins2){
+        int a = blockIdx.x*blockDim.x + threadIdx.x;
+        if(a >= nbins2) return;
+        for(int e = nbins1-2; e >= 0; e--) vec[e*nbins2 + a] += vec[(e+1)*nbins2 + a]; //sumo el threshold superior
+    }
+    void sumarCumulativo(histG *vec, int nbins1, int nbins2){ //THRUST
+        sumarCumulativoAngulos<<<(nbins1+NUMTHREADS-1)/NUMTHREADS,NUMTHREADS>>>(vec,nbins1,nbins2);
+        CUDA_CALL(cudaDeviceSynchronize());
+        sumarCumulativoEnergias<<<(nbins2+NUMTHREADS-1)/NUMTHREADS,NUMTHREADS>>>(vec,nbins1,nbins2);
+        CUDA_CALL(cudaDeviceSynchronize());
+    }
+    __global__ void sumarCumulativoAngulos(hist *vec, int nbins1, int nbins2, int nSim){
+        int idxSim = blockIdx.x;
+        int e = threadIdx.x;
+        if(idxSim >= nSim or e >= nbins1) return;
+        for(int a = 1; a < nbins2; a++) vec[idxSim*nbins1*nbins2 + e*nbins2 + a] += vec[idxSim*nbins1*nbins2 + e*nbins2 + (a-1)]; //sumo el angulo anterior
+    }
+    __global__ void sumarCumulativoEnergias(hist *vec, int nbins1, int nbins2, int nSim){
+        int idxSim = blockIdx.x;
+        int a = threadIdx.x;
+        if(idxSim >= nSim or a >= nbins2) return;
+        for(int e = nbins1-2; e >= 0; e--) vec[idxSim*nbins1*nbins2 + e*nbins2 + a] += vec[idxSim*nbins1*nbins2 + (e+1)*nbins2 + a]; //sumo el threshold superior
+    }
+    void sumarCumulativo(hist *vec, int nbins1, int nbins2, int nSim){ //THRUST
+        sumarCumulativoAngulos<<<nSim,NUMTHREADS>>>(vec,nbins1,nbins2,nSim);
+        CUDA_CALL(cudaDeviceSynchronize());
+        sumarCumulativoEnergias<<<nSim,NUMTHREADS>>>(vec,nbins1,nbins2,nSim);
+        CUDA_CALL(cudaDeviceSynchronize());
+    }
 }
-__global__ void sumarCumulativoEnergias(hist *vec, int nbins1, int nbins2){
-    int a = blockIdx.x*blockDim.x + threadIdx.x;
-    if(a >= nbins2) return;
-    for(int e = nbins1-2; e >= 0; e--) vec[e*nbins2 + a] += vec[(e+1)*nbins2 + a]; //sumo el threshold superior
-}
-void k_sumarCumulativo(hist *vec, int nbins1, int nbins2){ //THRUST
-    sumarCumulativoAngulos<<<(nbins1+NUMTHREADS-1)/NUMTHREADS,NUMTHREADS>>>(vec,nbins1,nbins2);
-    CUDA_CALL(cudaDeviceSynchronize());
-    sumarCumulativoEnergias<<<(nbins2+NUMTHREADS-1)/NUMTHREADS,NUMTHREADS>>>(vec,nbins1,nbins2);
-    CUDA_CALL(cudaDeviceSynchronize());
-}
+
 __host__ __device__ void sumarCumulativo(hist *vec, int nbins1, int nbins2){ //aca podria usar la misma logica que arriba y evitarme lo de restar
     for(int e = nbins1-1 ; e >= 0 ; e--){
         for(int a = 0 ; a < nbins2 ; a++){
@@ -68,6 +89,7 @@ __host__ __device__ void sumarCumulativo(int *vec, int nbins1, int nbins2){
     }
 }
 
+
 // Función para calcular la probabilidad de obtener más de x éxitos
 __host__ __device__ double binomialProbabilityGreaterThan(int n, int x, double p){ //! INEFICIENTE // THRUST
     // P(X = x) usando la fórmula directa
@@ -85,4 +107,3 @@ __host__ __device__ double binomialProbabilityGreaterThan(int n, int x, double p
 
     return sum;
 }
-

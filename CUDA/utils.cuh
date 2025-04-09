@@ -28,7 +28,8 @@ do { \
 
 using namespace std;
 
-typedef unsigned long long hist;
+typedef unsigned int hist; // Tipo de dato para histogramas que puedan tomar valores enteros y positivos
+typedef unsigned long long histG; // Tipo de dato para histogramas que puedan tomar valores enteros grandes y positivos
 
 struct coordEc{
     double ra , dec; //alpha: ascencion recta , delta: declinacion EN RADIANES!
@@ -42,15 +43,22 @@ struct RayoCosmico{
     __host__ __device__ RayoCosmico();
 };
 
- __host__ __device__  float anguloEntreDosPuntos(coordEc, coordEc);
- __host__ __device__  int angBin(float);
+// Calcula la separacion angular [rad] entre c1 y c2
+__host__ __device__  float anguloEntreDosPuntos(coordEc c1, coordEc c2);
+
+__host__ __device__  int angBin(float);
 
 const float latitudPierreAuger = -35.2/180.0*M_PI;
 // Funcion que calcula la declinacion dados los angulos de incidencia respecto al observatorio
 __device__ float declinacion(float theta, float phi);
 
-void k_sumarCumulativo(hist *vec, int nbins1, int nbins2);
 __host__ __device__  void sumarCumulativo(int*,int,int);
 __host__ __device__  void sumarCumulativo(hist*,int,int);
 
 __host__ __device__  double binomialProbabilityGreaterThan(int n, int x, double p);
+
+namespace kernels{ // Definiciones de kernels
+    // Funciones para sumar acumulativamente un histograma (prox: definir como templates)
+    void sumarCumulativo(histG *vec, int nbins1, int nbins2);
+    void sumarCumulativo(hist *vec, int nbins1, int nbins2, int nSim);
+}
