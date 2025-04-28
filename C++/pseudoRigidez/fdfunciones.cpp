@@ -1,4 +1,14 @@
 #include "fdfunciones.hpp"
+
+// defino generador random
+std::mt19937 gen2;
+std::uniform_real_distribution<double> dist_uniforme2(0.0, 1.0);
+std::normal_distribution<double> dist_normal2(0.0, 1.0);
+void inicializarNumerosAleatorios(){
+    std::random_device rd;
+    gen2.seed(rd());
+}
+
 // Defino funciones que tienen que ver con la acceptance y resolucion del FD
 
 // Valores de ajuste (deberia tener en cuenta los errores?)
@@ -58,7 +68,7 @@ double acceptance(double Xmax, double E){
 }
 
 bool aceptarEvento(double Xmax, double E){
-    double r = Uniform(0,1);
+    double r = dist_uniforme2(gen2);
     return r < acceptance(Xmax, E);
 }
 
@@ -93,7 +103,7 @@ double resolucion(double Xmax, double E){
     double s2_ = s2[Ebin];
     double f_ = f[Ebin];
 
-    double g1 = Normal(0,s1_);
-    double g2 = Normal(0,s2_);
+    double g1 = s1_*dist_normal2(gen2);
+    double g2 = s2_*dist_normal2(gen2);
     return Xmax + f_*g1 + (1-f_)*g2;
 }

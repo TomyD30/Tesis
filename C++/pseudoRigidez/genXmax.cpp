@@ -1,5 +1,13 @@
 #include "genXmax.hpp"
 
+mt19937 gen;
+uniform_real_distribution<double> dist_uniforme(0.0, 1.0);
+normal_distribution<double> dist_normal(0.0, 1.0);
+void inicializarGenerador(){
+    std::random_device rd;
+    gen.seed(rd());
+}
+
 bool VERB = 0;
 long SEED = -1;
 
@@ -223,7 +231,7 @@ double GG(double x){
 }
 
 double GenGumbel(){ 
-    double rnd = Uniform(0,1);
+    double rnd = dist_uniforme(gen);
     int pivot = (int)(0.5*POINTS);
     int m = 0;
     int M = POINTS;
@@ -247,13 +255,13 @@ double GenGumbel(){
     return MIN + (MAX-MIN)*(double)pivot/POINTS;
 }
 
-double GenGumbel_(double mu, double sigma, double lambda){ 
-    double rnd = 0;
+// double GenGumbel_(double mu, double sigma, double lambda){ 
+//     double rnd = 0;
 
-    rnd = -(double)log( -log( Uniform(1e-16,1) ) )/lambda;
+//     rnd = -(double)log( -log( Uniform(1e-16,1) ) )/lambda;
     
-    return rnd*sigma + mu;
-}
+//     return rnd*sigma + mu;
+// }
 
 void XmaxNuclei(double A, double E, int M){
     // Gumbel parameterization for xmax
@@ -329,8 +337,6 @@ void XmaxPhoton(double E, int M){
 ///////////////////////////////////////////
 
 void GenXmax(long N, double E, double A, int MODEL, int XFLAG, double *Xmaxs){
-    
-    PlantSeeds(SEED);
 
     // set global parameters for generating Gumbel variates
     if(A==0){
@@ -387,8 +393,8 @@ void GenXmax(long N, double E, double A, int MODEL, int XFLAG, double *Xmaxs){
     // else if(MODEL == 0) mout = "QGSJetII-03";
     // ofstream out("Resultados/" + mout +"/N100000/Xmax_E" + Eout + "_A" + Aout + ".dat");
     for(long i=0; i<N; i++){
-        double Xmax = GenGumbel()+ myrms*Normal(0,1);
-        while(!aceptarEvento(Xmax,E)) Xmax = GenGumbel()+ myrms*Normal(0,1); //aca hago iteraciones hasta aceptar, podria ser de otra forma
+        double Xmax = GenGumbel()+ myrms*dist_normal(gen);
+        while(!aceptarEvento(Xmax,E)) Xmax = GenGumbel()+ myrms*dist_normal(gen); //aca hago iteraciones hasta aceptar, podria ser de otra forma
         Xmax = resolucion(Xmax,E);
         Xmaxs[i] = Xmax;
         // out << Xmax << endl;

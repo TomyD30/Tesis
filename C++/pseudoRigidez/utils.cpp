@@ -1,24 +1,26 @@
 #include "utils.hpp"
 
-void cargarEnergiasAuger(string NarchivoAuger, int &nAuger, double *&energias, float Emin){
+RayoCosmico::RayoCosmico(coordEc p, float E_, float th_){
+    posTierra = p;
+    E = E_;
+    th = th_;
+}
+
+void cargarDatosAuger(string NarchivoAuger, vector<RayoCosmico> &evAuger, float Emin, bool hor){
     ifstream archivoAuger(NarchivoAuger);
     if(!archivoAuger.is_open()){
         cout << "No se pudo abrir el archivo del Auger: " << NarchivoAuger << endl;
         exit(1);
     }
     float ra, dec, th, E;
-    vector<float> aux_energias;
-    nAuger = 0;
+    int i = 1;
     while(archivoAuger >> ra >> dec >> th >> E){
         if(E < Emin) break;
-        nAuger++;
-        aux_energias.push_back(E);
+        if(!hor) if(th > 60.0) continue;
+        RayoCosmico rc({ang_a_rad(ra), ang_a_rad(dec)}, E, th);
+        evAuger.push_back(rc);
     }
     archivoAuger.close();
-    energias = new double[nAuger];
-    for(int i = 0; i < nAuger; i++){
-        energias[i] = aux_energias[i];
-    }
 }
 
 string elementos[5] = {"H", "He", "N", "Si", "Fe"};
@@ -70,4 +72,15 @@ double determinarElemento(float fracs[5]){
     else if(r <= fracs[0] + fracs[1] + fracs[2]) return 14.00685; // N
     else if(r <= fracs[0] + fracs[1] + fracs[2] + fracs[3]) return 28.0855; // Si
     else return 55.845; // Fe
+}
+
+float anguloEntreDosPuntos(coordEc p1, coordEc p2){
+    float cos_d = sin(p1.dec) * sin(p2.dec) + cos(p1.dec) * cos(p2.dec) * cos(p1.ra - p2.ra);
+    if(cos_d > 1) cos_d = 1;
+    else if(cos_d < -1) cos_d = -1;
+    return acos(cos_d);
+}
+
+float ang_a_rad(float ang){
+    return ang*M_PI/180;
 }

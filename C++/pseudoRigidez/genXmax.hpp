@@ -12,8 +12,11 @@
 
 #include <getopt.h>
 // Random generators Libs
-#include "RandomLib/rvgs.h"       
-#include "RandomLib/rngs.h"       
+// #include "RandomLib/rvgs.h"       
+// #include "RandomLib/rngs.h"    
+
+#include <random>
+void inicializarGenerador();
 
 #include "fdfunciones.hpp"
 #include <vector>
