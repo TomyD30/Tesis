@@ -135,7 +135,7 @@ static const double b1se = -0.960622;
 static const double b2se = 0.214701;
 
 
-//Epos-LHC
+//Epos-LHC (actualizados)
 static const double a0leLHC = 0.641;
 static const double a1leLHC = 0.220;
 static const double a2leLHC = 0.171;
@@ -230,7 +230,7 @@ double GG(double x){
     return (1./SIGMA)*(pow(LAMBDA,LAMBDA)/gamma(LAMBDA))*pow(exp(-z-exp(-z)),LAMBDA);
 }
 
-double GenGumbel(){ 
+double GenGumbel(){ //genera un numero aleatorio siguiendo la dist de gumbel a partir de la funcion dibujada con puntos
     double rnd = dist_uniforme(gen);
     int pivot = (int)(0.5*POINTS);
     int m = 0;
@@ -263,7 +263,7 @@ double GenGumbel(){
 //     return rnd*sigma + mu;
 // }
 
-void XmaxNuclei(double A, double E, int M){
+void XmaxNuclei(double A, double E, int M){ //fija los parametros a usar para generar la gumbel
     // Gumbel parameterization for xmax
     double lambda = 0;
     double mu = 0;
@@ -349,7 +349,7 @@ void GenXmax(long N, double E, double A, int MODEL, int XFLAG, double *Xmaxs){
     vGumbel[n] = GG(MIN);
     n++;
     //MIN=0;MAX=20;STEP=(double)(MAX-MIN)/POINTS;
-    for(double x=MIN+STEP; x<MAX; x+=STEP){
+    for(double x=MIN+STEP; x<MAX; x+=STEP){ //dibuja la dist. de gumbel dados los parametros
         vGumbel[n] = vGumbel[n-1] + GG(x);
         vGumbel[n-1] = (double)vGumbel[n-1]/(POINTS/(MAX-MIN));
         //cout << x << " " << vGumbel[n-1] << endl;
@@ -365,17 +365,17 @@ void GenXmax(long N, double E, double A, int MODEL, int XFLAG, double *Xmaxs){
 // b=34
 // d=5.5
 // Removing elongation rate
-    double a=46;
-    double b=28;
-    double c=1.35;
-    double d=3.5;
-    if (XFLAG==2) {
-      b=34;
-      d=5.5;
-    }
-    double myrms=(a-b)+b*exp(-(log10(E)-19)*c)-d;
-    if (XFLAG==3) myrms=20;
-    if (XFLAG==0) myrms=0;
+    // double a=46;
+    // double b=28;
+    // double c=1.35;
+    // double d=3.5;
+    // if (XFLAG==2) {
+    //   b=34;
+    //   d=5.5;
+    // }
+    // double myrms=(a-b)+b*exp(-(log10(E)-19)*c)-d;
+    // if (XFLAG==3) myrms=20;
+    // if (XFLAG==0) myrms=0;
 //cerr << myrms << endl;
 //    for( long i=0; i<N; i++ ) cout << GenGumbel()+ myrms*Normal(0,1)-55.8*(log10(E)-19) << endl;
     //   for( long i=0; i<N; i++ ) cout << GenGumbel()+ myrms*Normal(0,1) << endl;
@@ -393,9 +393,18 @@ void GenXmax(long N, double E, double A, int MODEL, int XFLAG, double *Xmaxs){
     // else if(MODEL == 0) mout = "QGSJetII-03";
     // ofstream out("Resultados/" + mout +"/N100000/Xmax_E" + Eout + "_A" + Aout + ".dat");
     for(long i=0; i<N; i++){
-        double Xmax = GenGumbel()+ myrms*dist_normal(gen);
-        while(!aceptarEvento(Xmax,E)) Xmax = GenGumbel()+ myrms*dist_normal(gen); //aca hago iteraciones hasta aceptar, podria ser de otra forma
-        Xmax = resolucion(Xmax,E);
+        double Xmax = GenGumbel();
+        // Eligo los errores
+        if(XFLAG == 1){ // Univ
+            Xmax += 40*dist_normal(gen);
+        }
+        if(XFLAG == 2){ // AixNet
+            Xmax += 25*dist_normal(gen);
+        }
+        if(XFLAG == 3){ // FD
+            Xmax = resolucion(Xmax,E);
+            while(!aceptarEvento(Xmax,E)) Xmax = resolucion(GenGumbel(),E); //aca hago iteraciones hasta aceptar
+        }
         Xmaxs[i] = Xmax;
         // out << Xmax << endl;
     }

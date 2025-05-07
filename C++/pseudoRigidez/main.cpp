@@ -2,6 +2,19 @@
 #include "genXmax.hpp"
 #include "fdfunciones.hpp"
 
+void barraProgreso(int i, int N){
+    int barWidth = 70;
+    float progress = (float)i / (float)N;
+    cout << "[";
+    int pos = barWidth * progress;
+    for (int j = 0; j < barWidth; ++j) {
+        if (j < pos) cout << "=";
+        else cout << " ";
+    }
+    cout << "] " << int(progress * 100.0) << " %\r";
+    cout.flush();
+}
+
 // int main(int argc, char *argv[]){
 //     inicializarNumerosAleatorios(); // inicio generador random para la parte de FD
 //     inicializarGenerador(); // inicio generador random para la parte de Xmax
@@ -29,7 +42,7 @@
 //     int N = atoi(argv[1]); // Numero de eventos a generar
 //     // Recorro las energias del Auger para generar el mismo espectro
 //     for(int i = 0; i < nAuger; i++){
-//         if(i%100 == 0) cout << "Evento " << i << endl;
+//         if(i%100 == 0) barraProgreso(i,nAuger);
 //         double E_EeV = evsAuger[i].E; 
 //         double E = E_EeV*1e18; // GenXmax recibe en eV
 //         double log10E = log10(E); // para elegir la frac
@@ -67,19 +80,19 @@ int main(int argc, char *argv[]){
 
     // Modelo de XMAX
     int MODEL = 4; // EPOS-LHC
-    int X = 3; // Error de FD
+    int X = 3; // 1: Univ | 2: AixNet | 3: FD
 
     // Informacion de Cen A
     // int nCenA = 236; // numero de eventos en una ventana de 27 grados alrededor de CenA para E>=38 EeV
     // float f = 1.0*nCenA/nAuger; // fraccion de eventos en CenA
-    float fracsCenA[5] = {0.0, 0.33, 0.67, 0.0, 0.0};
+    float fracsCenA[5] = {0.0, 0.67, 0.33, 0.0, 0.0};
     coordEc posCenA{ang_a_rad(201.4), ang_a_rad(-43.0)};
 
-    ofstream out("Resultados/Xmax_CenA.txt");
+    ofstream out("Resultados/FD/Xmax_CenA_67He33N.txt");
     int N = atoi(argv[1]); // Numero de simulaciones
     // Recorro las energias del Auger para generar el mismo espectro
     for(int i = 0; i < nAuger; i++){
-        if(i%100 == 0) cout << "Evento " << i << endl;
+        if(i%100 == 0) barraProgreso(i,nAuger);
         double E_EeV = evsAuger[i].E; 
         double E = E_EeV*1e18; // GenXmax recibe en eV
         double log10E = log10(E); // para elegir la frac
