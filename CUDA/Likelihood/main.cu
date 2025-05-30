@@ -7,6 +7,9 @@
 #include <thrust/device_ptr.h>
 #include <thrust/transform_reduce.h>
 #include <thrust/extrema.h>
+#include <thrust/reduce.h>
+#include <thrust/iterator/counting_iterator.h>
+#include <thrust/iterator/discard_iterator.h>
 
 #include "../Utilidades/healpix.hpp"
 #include "../Utilidades/cuda.cuh"
@@ -106,35 +109,33 @@ __global__ void precalcularSenalObjetos(int ntheta,double *thetas, int npix, coo
     int idxTheta = blockIdx.y; 
     if(idxTheta >= ntheta or pix >= npix) return; // Verificar límites
     double theta = thetas[idxTheta] * M_PI / 180.0; // Convertir a radianes
-    s[pix + npix*idxTheta] = 0.0;
     for(int i = 0; i < nObj; i++) s[pix + npix*idxTheta] += w[pix]*obj_flujo_aten[i]*exp(productoPunto(pixeles[pix],obj_pos[i])/(2*(1-cos(theta))));
 }
 
-__device__ double TS(int idxTheta, double alpha, int npix, coordEsf *pixeles, double *w, double *n_H0, int nObj, coordEsf *obj_pos, double *obj_flujo_aten, double *s, int *k){
-    // double *n_H1 = new double[npix];
-    double norm = sumar(s + idxTheta*npix,npix);
-    // for(int pix = 0; pix < npix; pix++) n_H1[pix] = (1.0-alpha)*n_H0[pix] + alpha*s[pix]/norm;
-    double ts = 0.0;
-    for(int pix = 0; pix < npix; pix++){ //esto tambien deberia hacerlo kernel
-        double n_H1 = (1.0-alpha)*n_H0[pix] + alpha*s[pix + idxTheta*npix]/norm;
-        if(w[pix] != 0) ts += k[pix]*log(n_H1/n_H0[pix]);
-    }
-    return 2*ts;
-}
-__global__ void evaluarTSs(double limtheta1, double limtheta2, double steptheta, int ntheta,
-                           double limalpha1, double limalpha2, double stepalpha, int nalpha,
-                           int npix, coordEsf *pixeles, double *expo, double *n_H0,
-                           int nObj, coordEsf *obj_pos, double *obj_flujo_aten, double *s,
-                           int *k, double *TSs){
-    int idxTheta = blockIdx.x * blockDim.x + threadIdx.x;
-    int idxAlpha = blockIdx.y;
-    double theta = limtheta1 + idxTheta * steptheta;
-    double alpha = limalpha1 + idxAlpha * stepalpha;
-    if(idxTheta >= ntheta or idxAlpha >= nalpha) return;
-    double ts = TS(idxTheta, alpha, npix, pixeles, expo, n_H0, nObj, obj_pos, obj_flujo_aten,s, k);
-    TSs[idxTheta*ntheta + idxAlpha] = ts;
-}
-
+// __device__ double TS(int idxTheta, double alpha, int npix, coordEsf *pixeles, double *w, double *n_H0, int nObj, coordEsf *obj_pos, double *obj_flujo_aten, double *s, int *k){
+//     // double *n_H1 = new double[npix];
+//     double norm = sumar(s + idxTheta*npix,npix);
+//     // for(int pix = 0; pix < npix; pix++) n_H1[pix] = (1.0-alpha)*n_H0[pix] + alpha*s[pix]/norm;
+//     double ts = 0.0;
+//     for(int pix = 0; pix < npix; pix++){ //esto tambien deberia hacerlo kernel
+//         double n_H1 = (1.0-alpha)*n_H0[pix] + alpha*s[pix + idxTheta*npix]/norm;
+//         if(w[pix] != 0) ts += k[pix]*log(n_H1/n_H0[pix]);
+//     }
+//     return 2*ts;
+// }
+// __global__ void evaluarTSs(double limtheta1, double limtheta2, double steptheta, int ntheta,
+//                            double limalpha1, double limalpha2, double stepalpha, int nalpha,
+//                            int npix, coordEsf *pixeles, double *expo, double *n_H0,
+//                            int nObj, coordEsf *obj_pos, double *obj_flujo_aten, double *s,
+//                            int *k, double *TSs){
+//     int idxTheta = blockIdx.x * blockDim.x + threadIdx.x;
+//     int idxAlpha = blockIdx.y;
+//     double theta = limtheta1 + idxTheta * steptheta;
+//     double alpha = limalpha1 + idxAlpha * stepalpha;
+//     if(idxTheta >= ntheta or idxAlpha >= nalpha) return;
+//     double ts = TS(idxTheta, alpha, npix, pixeles, expo, n_H0, nObj, obj_pos, obj_flujo_aten,s, k);
+//     TSs[idxTheta*ntheta + idxAlpha] = ts;
+// }
 Objetos cargarModelo(string archivo, string coord = "G", string unit = "deg"){
     vector<Objeto> objetos_aux;
     ifstream datos(archivo);
@@ -262,6 +263,9 @@ RayosCosmicos agruparYTomarMuestra(RayosCosmicos &evsAuger) {
 }
 
 int main(){
+    clock_t start, end;
+    start = clock();
+    srand(time(NULL));
     Mapa exposicion = obtenerMapa(NSIDE);
     convertirCoordenadas(exposicion);
     for(int i = 0; i < exposicion.npix; i++){
@@ -279,17 +283,18 @@ int main(){
     Objetos objetos = cargarModelo("Modelos/swift_bat_agn/swift_bat_agn_threshold38");
     RayosCosmicos evsAuger = cargarEventosAuger("Datos/Xmax_iso_LH.txt");
 
-    // Llamar a la función para agrupar y tomar la muestra
+    // creo una muestra cualquiera para sacar los datos
     RayosCosmicos muestraEventos = agruparYTomarMuestra(evsAuger);
-    cout << "Eventos Auger: " << muestraEventos.n << endl;
-
-    int *k = new int[npix](); // Contador de eventos por píxel
-    for(int i = 0; i < muestraEventos.n; i++){
+    int nAuger = muestraEventos.n;
+    cout << "Eventos Auger: " << nAuger << endl;
+    // Asocio las posiciones a un pixel
+    int *conteoEventos = new int[npix]();
+    for(int i = 0; i < nAuger; i++){
         coordEsf pos = muestraEventos.pos[i];
         pos = cambioDeCoordenadas(pos,"eq","G");
         pos.ang1 = M_PI/2 - pos.ang1; // cambio a esfericas
         int pix = ang2pix(pos, NSIDE);
-        k[pix]++;
+        conteoEventos[pix]++;
     }
 
     // Paso a device
@@ -301,14 +306,14 @@ int main(){
     cudaMemcpy(exposicion_d, exposicion.valores, npix*sizeof(double), cudaMemcpyHostToDevice);
     delete[] exposicion.pixeles; 
     delete[] exposicion.valores;
+    int *conteoEventos_d;
+    cudaMalloc((void**)&conteoEventos_d, npix*sizeof(int));
+    cudaMemcpy(conteoEventos_d, conteoEventos, npix*sizeof(int), cudaMemcpyHostToDevice);
+    delete[] conteoEventos;
     double *n_H0_d;
     cudaMalloc((void**)&n_H0_d, npix*sizeof(double));
     cudaMemcpy(n_H0_d, n_H0, npix*sizeof(double), cudaMemcpyHostToDevice);
     delete[] n_H0;
-    int *k_d;
-    cudaMalloc((void**)&k_d, npix*sizeof(int));
-    cudaMemcpy(k_d, k, npix*sizeof(int), cudaMemcpyHostToDevice);
-    delete[] k;
     coordEsf *obj_pos;
     cudaMalloc((void**)&obj_pos, objetos.n*sizeof(coordEsf));
     cudaMemcpy(obj_pos, objetos.pos, objetos.n*sizeof(coordEsf), cudaMemcpyHostToDevice);
@@ -319,62 +324,173 @@ int main(){
     delete[] objetos.flujo_aten;
     int nObj = objetos.n;
 
-    double limtheta1 = 5.0, limtheta2 = 45.0, steptheta = 0.01;
-    double limalpha1 = 0.0, limalpha2 = 1.0, stepalpha = 0.01;
-    int ntheta = (int)((limtheta2 - limtheta1) / steptheta) + 1; // +1 para incluir el límite superior
-    int nalpha = (int)((limalpha2 - limalpha1) / stepalpha) + 1; // +1 para incluir el límite superior
-    int num_elements = ntheta * nalpha; // Número total de elementos en TSs
+    double limtheta1 = 3.0, limtheta2 = 30.0, steptheta = 0.02;
+    double limalpha1 = 0.0, limalpha2 = 0.5, stepalpha = 0.002;
+    int nThetas = (int)((limtheta2 - limtheta1) / steptheta) + 1; // +1 para incluir el límite superior
+    int nAlphas = (int)((limalpha2 - limalpha1) / stepalpha) + 1; // +1 para incluir el límite superior
+    // int numElements = nThetas * nAlphas; // Número total de elementos en TSs
+    cout << "--- Scan 2D ---" << endl;
+    cout << "Theta: " << limtheta1 << " a " << limtheta2 << " grados, paso: " << steptheta << " grados (n = " << nThetas << ")" << endl; 
+    cout << "Alpha: " << limalpha1 << " a " << limalpha2 << ", paso: " << stepalpha << " (n = " << nAlphas << ")" << endl;
 
     // Didivo en bloques de 10 thetas por vez
-    double *TSs;
-    cudaMalloc((void**)&TSs, num_elements*sizeof(double));
-    int NBLOQUES = 10;
-    int bloquesTheta = (ntheta + NBLOQUES-1) / NBLOQUES;
-    for(int bloque = 0; bloque < bloquesTheta; bloque++){
-        int nThetas = min(NBLOQUES, ntheta - bloque * NBLOQUES); // Número de thetas en el bloque actual
-        double *thetas = new double[nThetas];
-        for(int i = 0; i < nThetas; i++) thetas[i] = limtheta1 + (bloque*nThetas + i) * steptheta;
-        for(int i = 0; i < nThetas; i++) cout << thetas[i] << " ";
-        cout << endl;
-        double *thetas_d;
-        CUDA_CALL(cudaMalloc((void**)&thetas_d, nThetas*sizeof(double)));
-        CUDA_CALL(cudaMemcpy(thetas_d, thetas, nThetas*sizeof(double), cudaMemcpyHostToDevice));
-        double *s;
-        CUDA_CALL(cudaMalloc((void**)&s, npix * nThetas * sizeof(double)));
-        CUDA_CALL(cudaMemset(s, 0, npix * nThetas * sizeof(double))); // Inicializar s a cero
-        dim3 numBlocks((npix + NUMTHREADS - 1) / NUMTHREADS, nThetas);
-        precalcularSenalObjetos<<<numBlocks, NUMTHREADS>>>(nThetas, thetas_d, npix, pixeles_d, exposicion_d,
-                                                           nObj, obj_pos, obj_flujo_aten, s);
-        CUDA_CALL(cudaDeviceSynchronize());
-        cudaFree(thetas_d);
-        double* TSs_bloque;
-        CUDA_CALL(cudaMalloc(&TSs_bloque, num_elements*sizeof(double)));
-        dim3 numBlocks2((ntheta + NUMTHREADS - 1) / NUMTHREADS, nalpha);
-        evaluarTSs<<<numBlocks2, NUMTHREADS>>>(thetas[0], thetas[nThetas-1], steptheta, nThetas,
-                                    limalpha1, limalpha2, stepalpha, nalpha,
-                                    npix, pixeles_d, exposicion_d, n_H0_d,
-                                    nObj, obj_pos, obj_flujo_aten, s, 
-                                    k_d, TSs_bloque);
-        CUDA_CALL(cudaDeviceSynchronize());
-        cudaFree(s);
-        delete[] thetas;
-        // Copiar los resultados del bloque a TSs
-        CUDA_CALL(cudaMemcpy(TSs + bloque * nThetas * nalpha, TSs_bloque, nThetas * nalpha * sizeof(double), cudaMemcpyDeviceToDevice));
-        cudaFree(TSs_bloque);
+    // double *TSs;
+    // cudaMalloc((void**)&TSs, num_elements*sizeof(double));
+    // thrust::device_vector<double> TSs(numElements); // Vector para almacenar los resultados de TSs
+    // Divido el scan en theta en bloques y recorro todos los alphas posible (no es facil mandar todo de una ya que ocupa mucha memoria)
+    vector<double> TSs, thetas, alphas;
+    int thetaPorBloque = 10;
+    int nBloques = (nThetas + thetaPorBloque-1) / thetaPorBloque;
+    double thetamax, alphamax, tsmax = -1e10;
+    clock_t start1, end1;
+    double tiempo1 = 0.0;
+    for(int bloque = 0; bloque < nBloques; bloque++){
+        double limtheta1_b = limtheta1 + bloque * thetaPorBloque * steptheta;
+        double limtheta2_b = fmin(limtheta1 + (bloque + 1) * thetaPorBloque * steptheta, limtheta2);
+        int nThetas_b = fmin(nThetas - bloque * thetaPorBloque, thetaPorBloque);
+        // thrust::device_vector<double> TS_por_pix(npix*nThetas_b,0.0);
+        thrust::device_vector<double> s_por_pix_por_obj(nObj*npix*nThetas_b,0.0);
+        // Primero calculo la señal por cada objeto por separado
+        start1 = clock();
+        thrust::transform(thrust::make_counting_iterator(0),thrust::make_counting_iterator(nObj*npix*nThetas_b), s_por_pix_por_obj.begin(),
+                        [=] __device__ (int idx) -> double{
+                            int idxObj = idx%nObj; // Índice del objeto
+                            int pix = (idx/nObj) % npix; // Índice del píxel
+                            int idxTheta = idx/(nObj*npix); // Índice de theta en el bloque
+                            double theta = limtheta1_b + idxTheta * steptheta;
+                            theta *= M_PI/180.0;
+                            double s = exposicion_d[pix]*obj_flujo_aten[idxObj]*exp(productoPunto(pixeles_d[pix],obj_pos[idxObj])/(2*(1-cos(theta))));
+                            return s;
+                        }
+        );
+        // Sumo las señales de los objetos en cada pixel y theta
+        auto keys_obj = thrust::make_transform_iterator(thrust::make_counting_iterator(0), [=] __device__ (int idx) -> int {
+            return idx / nObj;
+        });
+        thrust::device_vector<double> s_por_pix(npix*nThetas_b,0.0);
+        thrust::reduce_by_key(keys_obj, keys_obj + nObj*npix*nThetas_b, s_por_pix_por_obj.begin(), thrust::make_discard_iterator(), s_por_pix.begin());
+        s_por_pix_por_obj.clear(), s_por_pix_por_obj.shrink_to_fit(); // Liberar memoria del vector auxiliar
+        end1 = clock();
+        tiempo1 += double(end1 - start1) / CLOCKS_PER_SEC;
+        thrust::device_vector<double> normas(nThetas_b); // Vector para almacenar las normas de s
+        // auto it = thrust::make_counting_iterator(0);
+        auto keys_aux = thrust::make_transform_iterator(thrust::make_counting_iterator(0), [=] __device__ (int idx) -> int {
+            return idx / npix; // Clave para reduce_by_key
+        });
+        // thrust::device_vector<int> keys_aux(npix*nThetas_b); // Claves para reduce_by_key
+        // thrust::transform(thrust::make_counting_iterator(0), thrust::make_counting_iterator(npix*nThetas_b),
+                        //   keys_aux.begin(), [=] __device__ (int idx) -> int {
+                            // return idx / npix; // Clave para reduce_by_key
+        // });
+        thrust::reduce_by_key(keys_aux, keys_aux + npix*nThetas_b, s_por_pix.begin(), thrust::make_discard_iterator(), normas.begin());
+        // keys_aux.clear(), keys_aux.shrink_to_fit();
+        // Calculo la hipotesis n_H1 a testear
+        double *normas_ptr = thrust::raw_pointer_cast(normas.data());
+        double *s_por_pix_ptr = thrust::raw_pointer_cast(s_por_pix.data());
+        for(double alpha = limalpha1; alpha <= limalpha2; alpha += stepalpha){
+            thrust::device_vector<double> TS_por_pix(npix*nThetas_b, 0.0);
+            thrust::transform(thrust::make_counting_iterator(0), thrust::make_counting_iterator(npix*nThetas_b),
+                            TS_por_pix.begin(),
+                            [=] __device__ (int idx) -> double{
+                                int pix = idx%npix; // Índice del píxel
+                                int idxTheta = idx/npix; // Índice de theta
+                                double norm = normas_ptr[idxTheta]; // Normalizar la señal
+                                return (1.0-alpha)*n_H0_d[pix] + alpha*s_por_pix_ptr[pix + idxTheta*npix]/norm;
+            });
+            // Creo muestras aleatorias
+            // Calculo el TS para cada bloque de thetas en cada pixel
+            double *TS_por_pix_ptr = thrust::raw_pointer_cast(TS_por_pix.data());
+            thrust::transform(thrust::make_counting_iterator(0), thrust::make_counting_iterator(npix*nThetas_b),
+                            TS_por_pix.begin(),
+                            [=] __device__ (int idx){
+                                int pix = idx % npix; // Índice del píxel
+                                int idxTheta = idx / npix; // Índice de theta
+                                double ts;
+                                if(exposicion_d[pix] == 0.0) ts = 0.0;
+                                else ts = 2.0*conteoEventos_d[pix]*log(TS_por_pix_ptr[pix + idxTheta*npix]/n_H0_d[pix]);
+                                return ts;
+            });
+            thrust::device_vector<double> TSs_bloque(nThetas_b); // Vector para almacenar los resultados del bloque
+            auto keys_bloque = thrust::make_transform_iterator(thrust::make_counting_iterator(0), [=] __device__ (int idx) -> int {
+                return idx / npix; // Clave para reduce_by_key
+            });
+            thrust::reduce_by_key(keys_bloque, keys_bloque + nThetas_b * npix,
+                                TS_por_pix.begin(),
+                                thrust::make_discard_iterator(),
+                                TSs_bloque.begin()
+            ); 
+            // Busco el maximo en este bloque
+            auto max_iter = thrust::max_element(TSs_bloque.begin(), TSs_bloque.end());
+            int max_index = max_iter - TSs_bloque.begin(); // Índice del máximo en el bloque
+            double tsmax_b = *max_iter; // Valor del máximo en el bloque
+            double thetamax_b = limtheta1_b + (max_index / nThetas_b) * steptheta; // Calcular theta correspondiente al máximo
+            //! creo que siempre me tira el theta mas chico del bloque revisar
+            double alphamax_b = alpha; // El alpha es el mismo para todos los thetas en el bloque
+            if(tsmax_b > tsmax){ // Si es mayor que el máximo global, actualizo
+                tsmax = tsmax_b;
+                thetamax = thetamax_b;
+                alphamax = alphamax_b;
+            }
+            // Guardo los ts, thetas y alpha para crear un mapa
+            thrust::host_vector<double> TSs_bloque_h = TSs_bloque;
+            for(int i = 0; i < nThetas_b; i++){
+                thetas.push_back(limtheta1_b + i * steptheta); // Guardar los thetas del bloque
+                alphas.push_back(alpha); // Guardar el alpha actual
+                TSs.push_back(TSs_bloque_h[i]);
+            }
+        }
     }
-    // Buscar el máximo en TSs con thrust
-    auto max_iter = thrust::max_element(thrust::device,TSs, TSs + num_elements);
-    int max_index = max_iter - TSs; // Índice del máximo
-    double tsmax;
-    cudaMemcpy(&tsmax, thrust::raw_pointer_cast(max_iter), sizeof(double), cudaMemcpyDeviceToHost);
 
-    // Calcular los valores correspondientes de theta y alpha
-    double thetamax = limtheta1 + (max_index / ntheta) * steptheta;
-    double alphamax = limalpha1 + (max_index % nalpha) * stepalpha;
-    
-    cout << tsmax << " " << thetamax << " " << alphamax << endl;
+    cout << "Máximo TS encontrado: " << tsmax << endl;
+    cout << "Theta máximo: " << thetamax << " grados" << endl;    
+    cout << "Alpha máximo: " << alphamax << endl;
+
+    // Copio el mapa en un archivo
+    // ofstream salida("Resultados/TSs.txt");
+    // salida << "theta alpha TS" << endl;
+    // for(size_t i = 0; i < TSs.size(); i++){
+    //     salida << thetas[i] << " " << alphas[i] << " " << TSs[i] << endl;
+    // }
+
+    end = clock();
+    double tiempo = double(end - start) / CLOCKS_PER_SEC;
+    cout << "Tiempo de ejecucion: " << tiempo << " segundos." << endl;
+    cout << "Tiempo en senal: " << tiempo1 << " segundos." << endl;
 
     return 0;
 }
+
+// // Funcion para calcular el mapa suavizado de los objetos del catalogo
+// void mapasSuavizadosCatalogo(int nThetas, double *thetas, int npix, int nObj, coordEsf *obj_pos, double *obj_w){
+//     // Calculo el mapa del peso total de los objetos del catalogo
+//     thrust::device_vector<int> objPix(nObj); //guarda el pixel en el que esta ubicado cada objeto
+//     thrust::transform(thrust::make_counting_iterator(0), thrust::make_counting_iterator(nObj),
+//                       objPix.begin(),
+//                       [=] __device__ (int idx) -> int {
+//                           coordEsf pos = obj_pos[idx];
+//                           pos = cambioDeCoordenadas(pos,"eq","G");
+//                           pos.ang1 = M_PI/2 - pos.ang1; // cambio a esfericas
+//                           return ang2pix(pos, NSIDE);
+//                       });
+//     thrust::sort(objPix.begin(), objPix.end()); // Ordeno para usar un reduce_by_key
+//     thrust::sort(obj_w, obj_w + nObj); // Ordeno tambien los pesos de los objetos
+//     thrust::device_vector<double> mapaObjetos(npix);
+//     thrust::reduce_by_key(objPix.begin(), objPix.end(), obj_w, thrust::make_discard_iterator(), mapaObjetos.begin());
+//     // objPix.clear(), objPix.shrink_to_fit(); // Liberar memoria del vector auxiliar
+//     // Por cada valor de theta, calculo el suavizado
+//     double limtheta1_s = 0.0, limtheta2_s = 180.0, steptheta_s = 0.2; // angulos del suavizado
+//     int nThetas_s = (int)((limtheta2_s - limtheta1_s) / steptheta_s) + 1; // +1 para incluir el límite superior
+//     thrust::device_vector<double> suavizado(nThetas*nThetas_s, 0.0); // Vector para almacenar el suavizado
+//     thrust::transform(thrust::make_counting_iterator(0), thrust::make_counting_iterator(nThetas*nThetas_s),
+//                       suavizado.begin(),
+//                       [=] __device__ (int idx){
+//                         int idxTheta_s = idx%nThetas_s; // Índice del theta suavizado (angulo entre pixeles)
+//                         int idxTheta = idx/nThetas_s; // Índice del theta original (angulo de la Fisher-Von Mises)
+//                         double theta = thetas[idxTheta]*M_PI/180.0; // Convertir a radianes
+//                         double theta_s = (limtheta1_s + idxTheta_s * steptheta_s)*M_PI/180.0; // Angulo de suavizado
+//                         return exp(0.5*cos(theta_s)/(1.0-cos(theta)));
+//                       }
+//     );
+// }
 
 
