@@ -16,6 +16,7 @@ class Simulacion{
 };
 
 void inicializarNumerosAleatorios(unsigned long long seed_);
+void cambiarSemilla(int cambio);
 
 // Calcula la fraccion de eventos verticales en los datos
 void calcularFraccionVerticales(float *thsAuger, int nAuger);

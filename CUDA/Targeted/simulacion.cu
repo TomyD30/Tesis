@@ -46,9 +46,15 @@ __device__ float theta_minV = 0.0 , theta_maxV = 1.0/3.0 * M_PI; //angulo cenita
 __device__ float theta_minI = 1.0/3.0 * M_PI , theta_maxI = 4.0/9.0 * M_PI; //angulo cenital minimo y maximo para cascadas inclinadas
 
 
-__device__ unsigned long long seed;
+__device__ unsigned long long seed; //semilla en el device
+unsigned long long h_seed; // semilla en el host (la misma que en device)
 void inicializarNumerosAleatorios(unsigned long long seed_){
-    cudaMemcpyToSymbol(seed, &seed_, sizeof(unsigned long long));
+    h_seed = seed_;
+    cudaMemcpyToSymbol(seed, &h_seed, sizeof(unsigned long long));
+}
+void cambiarSemilla(int cambio){
+    h_seed = h_seed | cambio; //esto es para que no se repitan los numeros aleatorios
+    cudaMemcpyToSymbol(seed, &h_seed, sizeof(unsigned long long));
 }
 
 void calcularFraccionVerticales(float *thsAuger, int nAuger){
@@ -57,7 +63,6 @@ void calcularFraccionVerticales(float *thsAuger, int nAuger){
         if(thsAuger[i] < 60.0/180.0*M_PI) f_++;
     }
     f_ /= 1.0*nAuger;
-    cout << "Fraccion de verticales: " << f_ << endl;
     cudaMemcpyToSymbol(f, &f_, sizeof(float));
 }
 
