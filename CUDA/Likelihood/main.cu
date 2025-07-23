@@ -621,7 +621,7 @@ void SCAN2DCompleto_v2(){
     string archivoModelo = "Modelos/swift_bat_agn/swift_bat_agn";
     cout << "Cargando modelo de objetos: " << archivoModelo << endl;
     Objetos objetos = cargarModelo(archivoModelo);  
-    RayosCosmicos evsAuger = cargarEventosAuger("Datos/Xmax_iso_LH.txt");
+    RayosCosmicos evsAuger = cargarEventosAuger("Datos/Xmax_CenA_LH_33He67N.txt");
 
     // creo una muestra cualquiera para sacar los datos
     RayosCosmicos muestraEventos1 = agruparYTomarMuestra(evsAuger);
@@ -666,7 +666,7 @@ void SCAN2DCompleto_v2(){
     vector<vector<double>> rangos = {{0.0,20.0}, {20.0,40.0}, {40.0,60.0}, {60.0,80.0}, {80.0,100.0}};
     // vector<vector<double>> rangos = {{0.0,10.0},{10.0,20.0},{20.0,30.0},{30.0,40.0},{40.0,50.0},{50.0,60.0},{60.0,70.0},{70.0,80.0},{80.0,90.0},{90.0,100.0}};
     int nbins = rangos.size();
-    int nMuestras = 10000;
+    int nMuestras = 1000;
     int kTot = nMuestras*nbins;
     vector<double> thetasmax(kTot), alphasmax(kTot), tssmax(kTot,-1e10);
 
@@ -769,7 +769,7 @@ void SCAN2DCompleto_v2(){
     end_k = clock();
     tiempo_k = double(end_k - start_k) / CLOCKS_PER_SEC;
 
-    string guardarEn = "Resultados/TSs_5bins.txt";
+    string guardarEn = "Resultados/TSs_5bins_CenA_33He67N.txt";
     ofstream archivoTSs(guardarEn);
     archivoTSs << "muestra rango0 rango1 theta alpha TS" << endl;
     for(int k = 0; k < kTot; k++){
