@@ -4,6 +4,19 @@
 
 #include "analisis.cuh"
 
+void barraProgreso(int i, int N){
+    int barWidth = 70;
+    float progress = (float)i / (float)N;
+    cout << "[";
+    int pos = barWidth * progress;
+    for (int j = 0; j < barWidth; ++j) {
+        if (j < pos) cout << "=";
+        else cout << " ";
+    }
+    cout << "] " << int(progress * 100.0) << " %\r";
+    cout.flush();
+}
+
 Analisis::Analisis(int nSim){
     this->nSim = nSim;
 }
@@ -335,7 +348,7 @@ pvalueTemp Analisis::pvaluePuntual(RayosCosmicos &datosRC, coordEc obj, float *E
     return {pvalue, nObs};
 }
 
-vector<resultData> Analisis::porRigidez_1(int nRC, int Nbinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, float *EBusq, int nSim){
+vector<resultData> Analisis::porRigidezAcumulado(int nRC, int Nbinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, float *EBusq, int nSim){
     vector<resultData> resultado;
     // Ordeno por pseudo-rigidez en cada bin
     for (int bin = 1; bin <= Nbinsth; bin++) {
@@ -389,7 +402,66 @@ vector<resultData> Analisis::porRigidez_1(int nRC, int Nbinsth, vector<vector<Ra
     return resultado;
 }
 
-void Analisis::porRigidez(){
+vector<resultData2> Analisis::porRigidezNoAcumulado(int nRC, int Nbinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, float *EBusq, int nSim){
+    vector<resultData2> resultado;
+    // Ordeno por pseudo-rigidez en cada bin
+    for (int bin = 1; bin <= Nbinsth; bin++) {
+        std::sort(datosRC_bin[bin].begin(), datosRC_bin[bin].end(), 
+                  [](const RayoCosmico &a, const RayoCosmico &b) {
+                      return pseudoRigidez(a.E,Xmax_a_Xmax19(a.E,a.Xmax)) > pseudoRigidez(b.E,Xmax_a_Xmax19(b.E,b.Xmax));
+                  });
+    }
+
+    int N = nRC - datosRC_bin[0].size();
+
+    int evPorBin[Nbinsth+1];
+    for(int i = 0; i <= Nbinsth; i++) evPorBin[i] = datosRC_bin[i].size();
+
+    pvalueData pv = {2.1e-7, 38.0, 27.0}; //!
+
+    //loop sobre porcentaje de livianos que voy a descartar
+    vector<vector<float>> rangos = {{0.0,0.1},{0.1,0.2},
+                                    {0.2,0.3},{0.3,0.4},
+                                    {0.4,0.5},{0.5,0.6},
+                                    {0.6,0.7},{0.7,0.8},
+                                    {0.8,0.9},{0.9,1.0}};
+    // int nSimm[10] = {100000,1000000,1000000,100000,100000,100000,100000,100000,100000,100000}; //numero de simulaciones para cada fraccion (temporal)
+    for(int r = 0; r < rangos.size(); r++){
+        float p1 = rangos[r][0], p2 = rangos[r][1];
+        vector<vector<RayoCosmico>> datosRC_bin_rango;
+        datosRC_bin_rango.resize(Nbinsth+1);
+        int nRC_rango = 0;
+        // Saco tantos eventos como determine el rango
+        for(int bin = 1; bin <= Nbinsth; bin++){
+            for(int i = std::round(p1*evPorBin[bin]); i < std::round(p2*evPorBin[bin]); i++){
+                datosRC_bin_rango[bin].push_back(datosRC_bin[bin][i]);
+                nRC_rango++;
+            }
+        }
+        // Me armo la nueva estructura de RayosCosmicos para calcular el histograma
+        int n_ = 0;
+        RayosCosmicos datosRC;
+        datosRC.n = nRC_rango;
+        datosRC.E = new float[nRC_rango];
+        datosRC.th = new float[nRC_rango];
+        datosRC.posTierra = new coordEc[nRC_rango];
+        for(int bin = 0; bin <= Nbinsth; bin++){
+            for(int i = 0; i < datosRC_bin_rango[bin].size(); i++){
+                datosRC.E[n_] = datosRC_bin_rango[bin][i].E;
+                datosRC.th[n_] = datosRC_bin_rango[bin][i].th;
+                datosRC.posTierra[n_] = datosRC_bin_rango[bin][i].posTierra;
+                n_++;
+            }
+        }
+        // Calculo el p-value para este caso
+        cambiarSemilla(r); // cambio la semilla para que cada rango tenga una simulacion distinta (es necesario antes de cada llamada a calcularHistograma)
+        pvalueTemp pvalue = pvaluePuntual(datosRC, obj, EBusq, nSim, pv);
+        resultado.push_back({rangos[r], pvalue.pv, nRC_rango, pvalue.nObs});
+    }
+    return resultado;
+}
+
+void Analisis::porRigidez(bool acumulado){
     // Coordenadas del objeto a estudiar
     float alphaObj = ang_a_rad(201.4), deltaObj = ang_a_rad(-43.0);
     coordEc obj{alphaObj, deltaObj};
@@ -401,6 +473,9 @@ void Analisis::porRigidez(){
     if(!archivo.is_open()){
         cout << "No se pudo abrir el archivo del Auger: " << archivoAuger << endl;
         exit(1);
+    }
+    else{
+        cout << "Extrayendo datos de: " << archivoAuger << endl;
     }
     unsigned long id;
     float th, ra, dec, E, Xmax;
@@ -438,24 +513,33 @@ void Analisis::porRigidez(){
     random_device rd;
     mt19937 gen(rd());
     normal_distribution<float> dist(0.0, 1.0);
-    int nSim2 = 100000;
-    vector<vector<resultData>> resultados;
+    int nSim2 = 20000;
+    vector<resultData> resultadoAcumulado;
+    vector<resultData2> resultadoNoAcumulado;
+    // Escribo los resultados en un archivo
+    string guardarEn = "Resultados/Univ/1E6S_pv_pR_" + to_string(Nbinsth) + "bst_40s.dat";
+    // string guardarEn = "Resultados/testeando.dat";
+    cout << "Guardando resultados en: " << guardarEn << endl;
+    ofstream archivo2(guardarEn,ios::app);
     for(int n = 0; n < nSim2; n++){
+        if(n % (nSim2/10) == 0) barraProgreso(n, nSim2);
+        inicializarNumerosAleatorios(time(NULL) | n); // aseguro que los numeros aleatorios son distintos en cada simulacion
         vector<vector<RayoCosmico>> datosRC_bin = datosAuger_bin; // hago una copia de los datos para no modificar los originales
         for(int i = 0; i < datosRC_bin.size(); i++){
             for(int j = 0; j < datosRC_bin[i].size(); j++){
                 datosRC_bin[i][j].Xmax += 40*dist(gen);
+                // datosRC_bin[i][j].E += 0.07*datosRC_bin[i][j].E*dist(gen); //? esta bien asi?
             }
         }
-        resultados.push_back(porRigidez_1(nAuger, Nbinsth, datosRC_bin, obj, EBusq, nSim));
-    }
-    // Escribo los resultados en un archivo
-    ofstream archivo2("Resultados/Univ/nObs_pR_" + to_string(Nbinsth) + "bst.dat",ios::app);
-    for(int i = 0; i < resultados.size(); i++){
-        for(int j = 0; j < resultados[i].size(); j++){
-            // archivo2 << resultados[i][j].f << " " << resultados[i][j].pv << " " << resultados[i][j].nRC << " " << resultados[i][j].nObs << endl;
-            archivo2 << resultados[i][j].f << " " 
-                     << resultados[i][j].nObs << endl;
+        if(acumulado){
+            resultadoAcumulado = porRigidezAcumulado(nAuger, Nbinsth, datosRC_bin, obj, EBusq, nSim);
+            for(int i = 0; i < resultadoAcumulado.size(); i++) archivo2 << resultadoAcumulado[i].f << " " << resultadoAcumulado[i].pv << " " << 
+                                                                resultadoAcumulado[i].nRC << " " << resultadoAcumulado[i].nObs << endl;
+        }
+        else{
+            resultadoNoAcumulado = porRigidezNoAcumulado(nAuger, Nbinsth, datosRC_bin, obj, EBusq, nSim);
+            for(int i = 0; i < resultadoNoAcumulado.size(); i++) archivo2 << resultadoNoAcumulado[i].rango[0] << " " << resultadoNoAcumulado[i].rango[1] << " " 
+                                                                    << resultadoNoAcumulado[i].pv << " " << resultadoNoAcumulado[i].nRC << " " << resultadoNoAcumulado[i].nObs << endl;
         }
     }
     archivo2.close();

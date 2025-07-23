@@ -23,6 +23,11 @@ struct resultData{
     double f, pv;
     int nRC, nObs;
 };
+struct resultData2{
+    vector<float> rango;
+    double pv;
+    int nRC, nObs;
+};
 
 
 class Analisis{
@@ -55,8 +60,9 @@ class Analisis{
 
         // Cuenta la cantidad de eventos por bin de energia
         void calcularnEvxE(int*, float*,int);
-        vector<resultData> porRigidez_1(int nRC, int Nbinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, float *EBusq, int nSim);
-        void porRigidez();
+        vector<resultData> porRigidezAcumulado(int nRC, int Nbinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, float *EBusq, int nSim);
+        vector<resultData2> porRigidezNoAcumulado(int nRC, int Nbinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, float *EBusq, int nSim);
+        void porRigidez(bool acumulado = true);
 };
 
 // Calcula un histograma nEvSim de eventos simulados siguiendo la distribucion de energias, teniendo en cuenta su angulo respecto a obj
