@@ -2,19 +2,21 @@
 #include <time.h>
 
 int main(int argc, char* argv[]){
-    int nSim = atoi(argv[1]);
+    // int nSim = atoi(argv[1]);
+
+    // int device;
+    // cudaGetDevice(&device);
+    // cudaDeviceProp deviceProp;
+    // cudaGetDeviceProperties(&deviceProp, device);
+    // if(nSim >= deviceProp.maxGridSize[0]) cout << "Maximo tamaño de grilla excedido: nSim muy grande", exit(0);
+
     cout << "------------ Programa iniciado ------------" << endl;
-    cout << "nSim = " << nSim << endl;
+    // cout << "nSim = " << nSim << endl;
 
-    int device;
-    cudaGetDevice(&device);
-    cudaDeviceProp deviceProp;
-    cudaGetDeviceProperties(&deviceProp, device);
-    if(nSim >= deviceProp.maxGridSize[0]) cout << "Maximo tamaño de grilla excedido", exit(0);
+    // inicializarNumerosAleatorios(time(NULL));
 
-    inicializarNumerosAleatorios(time(NULL));
-
-    string NArchivoAuger = "../Datos/datos2022_32EeV.dat";
+    // Archivo de datos del Auger
+    // string NArchivoAuger = "../../Datos/datos2022_32EeV.dat";
 
     //Cuento tiempo
     clock_t start, end;
@@ -22,18 +24,19 @@ int main(int argc, char* argv[]){
     // clock_t start_pt, end_pt;
     start = clock();
 
-    Analisis analisis(nSim);
-    // analisis.cargarDatosAuger(NArchivoAuger, 32.0);
-    
-    // start_pv = clock();
-    // analisis.targetedPValue();
-    // end_pv = clock();
+    // Coordenadas del objeto a estudiar
+    float alphaObj = ang_a_rad(201.4), deltaObj = ang_a_rad(-43.0); // Cen A
+    coordEc obj{alphaObj, deltaObj};
 
-    // start_pt = clock();
-    // analisis.targetedPenalization();
-    // end_pt = clock();
+    Analisis analisis(obj);
 
-    analisis.porRigidez(false);
+    string archivoAugerXmax = "../../Datos/Univ/datos2022_38EeV_Xmax.dat";
+    int nSimRandom = 100;
+    pvalueData pv = {2.1e-7, 38.0, 27.0};
+    vector<float> fracs = {0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0};
+    vector<int> nSim = {1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 100000, 100000, 100000, 100000, 100000};
+
+    analisis.porRigidezRandom(archivoAugerXmax, nSimRandom, pv, fracs, nSim, true, 5);
     
     end = clock();
     double time_taken = double(end - start) / double(CLOCKS_PER_SEC);

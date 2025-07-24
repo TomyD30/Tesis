@@ -4,21 +4,13 @@
 
 #include "analisis.cuh"
 
-void barraProgreso(int i, int N){
-    int barWidth = 70;
-    float progress = (float)i / (float)N;
-    cout << "[";
-    int pos = barWidth * progress;
-    for (int j = 0; j < barWidth; ++j) {
-        if (j < pos) cout << "=";
-        else cout << " ";
-    }
-    cout << "] " << int(progress * 100.0) << " %\r";
-    cout.flush();
-}
-
-Analisis::Analisis(int nSim){
-    this->nSim = nSim;
+Analisis::Analisis(coordEc obj) : obj(obj) {
+    cout << "Analisis Targeted con objeto de interes: " << obj.ra << ", " << obj.dec << endl;
+    // Inicializacion en device
+    CUDA_CALL(cudaMalloc(&d_angBusq, ANGBINS*sizeof(float)));
+    CUDA_CALL(cudaMemcpy(d_angBusq, angBusq, ANGBINS*sizeof(float), cudaMemcpyHostToDevice));
+    CUDA_CALL(cudaMalloc(&d_EBusq, EBINS*sizeof(float)));
+    CUDA_CALL(cudaMemcpy(d_EBusq, EBusq, EBINS*sizeof(float), cudaMemcpyHostToDevice));
 }
 
 void Analisis::cargarDatosAuger(string NarchivoAuger, float Emin){
@@ -78,7 +70,7 @@ __global__ void calcularHistograma(int nEv, float *energias, histG *nEvSim, floa
     if(angbin < ANGBINS) atomicAdd(&nEvSim[e*ANGBINS + angbin],1);
 }
 
-void Analisis::targetedPValue(){
+void Analisis::targetedPValue(int nSim){
     // Coordenadas del objeto a estudiar
     float alphaObj = ang_a_rad(201.4), deltaObj = ang_a_rad(-43.0);
     coordEc obj{alphaObj, deltaObj};
@@ -164,7 +156,7 @@ void Analisis::targetedPValue(){
     archivo3.close();
 
     // Calcula la probabilidad minima
-    pvalue = 1.0;
+    float pvalue = 1.0;
     int eMin, aMin;
     for(int e = 0; e < EBINS; e++){ // THRUST
         for(int a = 0; a < ANGBINS; a++){
@@ -215,7 +207,7 @@ __global__ void calcularPostTrial(int *postTrial, hist *nEvSims, float pvalue, f
     if(localMin <= pvalue) atomicAdd(&postTrial[0],1);
 }
 
-void Analisis::targetedPenalization(){
+void Analisis::targetedPenalization(int nSim, float pvalue){
     // Coordenadas del objeto a estudiar
     float alphaObj = ang_a_rad(201.4), deltaObj = ang_a_rad(-43.0);
     coordEc obj{alphaObj, deltaObj};
@@ -306,13 +298,9 @@ double Xmax_a_Xmax19(double E, double Xmax){
     return Xmax - D10*log10(E/10.0);
 }
 
-pvalueTemp Analisis::pvaluePuntual(RayosCosmicos &datosRC, coordEc obj, float *EBusq, int nSim, pvalueData &pv){
+pvalueData Analisis::pvaluePuntual(RayosCosmicos &datosRC, coordEc obj, int nSim, const pvalueData &pv){
     int nRC = datosRC.n;
     calcularFraccionVerticales(datosRC.th, nRC);
-
-    float* d_EBusq;
-    CUDA_CALL(cudaMalloc(&d_EBusq, EBINS*sizeof(float)));
-    CUDA_CALL(cudaMemcpy(d_EBusq, EBusq, EBINS*sizeof(float), cudaMemcpyHostToDevice));
 
     float *d_energias;
     CUDA_CALL(cudaMalloc(&d_energias, nRC*sizeof(float)));
@@ -345,35 +333,43 @@ pvalueTemp Analisis::pvaluePuntual(RayosCosmicos &datosRC, coordEc obj, float *E
     CUDA_CALL(cudaFree(d_energias));
     CUDA_CALL(cudaFree(nEvSim));
     free(nEvs); 
-    return {pvalue, nObs};
+    return {pvalue, pv.Eth, pv.ang, nObs};
 }
 
-vector<resultData> Analisis::porRigidezAcumulado(int nRC, int Nbinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, float *EBusq, int nSim){
-    vector<resultData> resultado;
+vector<resultAcum> Analisis::porRigidezAcumulado(int nBinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim){
+    // Chequeos
+    if(datosRC_bin.size() != nBinsth+1){
+        cout << "Error: datosRC_bin debe tener " << nBinsth+1 << " bins, pero tiene " << datosRC_bin.size() << endl;
+        exit(1);
+    }
+    if(fracs.size() != nSim.size()){
+        cout << "Error: fracs y nSim deben tener la misma cantidad de elementos" << endl;
+        exit(1);
+    }
+    
+    vector<resultAcum> resultado(fracs.size());
     // Ordeno por pseudo-rigidez en cada bin
-    for (int bin = 1; bin <= Nbinsth; bin++) {
+    for (int bin = 1; bin <= nBinsth; bin++) {
         std::sort(datosRC_bin[bin].begin(), datosRC_bin[bin].end(), 
                   [](const RayoCosmico &a, const RayoCosmico &b) {
                       return pseudoRigidez(a.E,Xmax_a_Xmax19(a.E,a.Xmax)) > pseudoRigidez(b.E,Xmax_a_Xmax19(b.E,b.Xmax));
                   });
     }
 
-    int N = nRC - datosRC_bin[0].size();
-
-    int evPorBin[Nbinsth+1];
-    for(int i = 0; i <= Nbinsth; i++) evPorBin[i] = datosRC_bin[i].size();
-
-    pvalueData pv = {2.1e-7, 38.0, 27.0}; //!
+    int nRC = 0, nRC_xMax = 0; // total, total con info de Xmax
+    int evPorBin[nBinsth+1];
+    for(int i = 0; i <= nBinsth; i++){
+        evPorBin[i] = datosRC_bin[i].size();
+        nRC += evPorBin[i];
+        if(i > 0) nRC_xMax += evPorBin[i];
+    }
 
     //loop sobre porcentaje de livianos que voy a descartar
     int sacados = 0; //como la division en bins puede no ser entera, cuento cuantos eventos saque
-    vector<float> fracs = {0,0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1.0};
-    // int nSimm[10] = {100000,1000000,1000000,100000,100000,100000,100000,100000,100000,100000}; //numero de simulaciones para cada fraccion (temporal)
-    // vector<float> fracs = {0,0.2,0.4,0.6,0.8,1.0};
     for(int p = 0; p < fracs.size(); p++){
         // Saco fracs[p] eventos de cada bin (= a sacar fracs[p] del total)
         if(p != 0){ //! no me gusta todo esto asi, ver de mejorar
-            for(int bin = 1; bin <= Nbinsth; bin++){
+            for(int bin = 1; bin <= nBinsth; bin++){
                 for(int i = std::round(fracs[p-1]*evPorBin[bin]); i < std::round(fracs[p]*evPorBin[bin]); i++){
                     if(datosRC_bin[bin].size() != 0) datosRC_bin[bin].pop_back(), sacados++;
                 }
@@ -387,7 +383,7 @@ vector<resultData> Analisis::porRigidezAcumulado(int nRC, int Nbinsth, vector<ve
         datosRC.E = new float[nRC_p];
         datosRC.th = new float[nRC_p];
         datosRC.posTierra = new coordEc[nRC_p];
-        for(int bin = 0; bin <= Nbinsth; bin++){
+        for(int bin = 0; bin <= nBinsth; bin++){
             for(int i = 0; i < datosRC_bin[bin].size(); i++){
                 datosRC.E[n_] = datosRC_bin[bin][i].E;
                 datosRC.th[n_] = datosRC_bin[bin][i].th;
@@ -396,11 +392,12 @@ vector<resultData> Analisis::porRigidezAcumulado(int nRC, int Nbinsth, vector<ve
             }
         }
         // Calculo el p-value para este caso
-        pvalueTemp pvalue = pvaluePuntual(datosRC, obj, EBusq, nSim, pv);
-        resultado.push_back({1.0*sacados/N, pvalue.pv, nRC_p, pvalue.nObs});
+        cambiarSemilla(p); // cambio la semilla para que cada fraccion tenga una simulacion distinta (es necesario antes de cada llamada a calcularHistograma)
+        pvalueData pvalue = pvaluePuntual(datosRC, obj, nSim[p], pv);
+        resultado[p] = {1.0*sacados/nRC_xMax, pvalue.pv, nRC_p, pvalue.nObs};
     }
     return resultado;
-}
+}   
 
 vector<resultData2> Analisis::porRigidezNoAcumulado(int nRC, int Nbinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, float *EBusq, int nSim){
     vector<resultData2> resultado;
@@ -455,27 +452,22 @@ vector<resultData2> Analisis::porRigidezNoAcumulado(int nRC, int Nbinsth, vector
         }
         // Calculo el p-value para este caso
         cambiarSemilla(r); // cambio la semilla para que cada rango tenga una simulacion distinta (es necesario antes de cada llamada a calcularHistograma)
-        pvalueTemp pvalue = pvaluePuntual(datosRC, obj, EBusq, nSim, pv);
+        pvalueData pvalue = pvaluePuntual(datosRC, obj, nSim, pv);
         resultado.push_back({rangos[r], pvalue.pv, nRC_rango, pvalue.nObs});
     }
     return resultado;
 }
 
-void Analisis::porRigidez(bool acumulado){
-    // Coordenadas del objeto a estudiar
-    float alphaObj = ang_a_rad(201.4), deltaObj = ang_a_rad(-43.0);
-    coordEc obj{alphaObj, deltaObj};
-
+void Analisis::porRigidezRandom(string nArchivoXmax, int nSimRandom, const pvalueData &pv, vector<float> fracs, vector<int> nSim, bool acumulado, int nBinsth){
     // Cargo los datos que tienen la info de Xmax
-    string archivoAuger = "../Datos/Univ/datos2022_38EeV_Xmax.dat";
-    ifstream archivo(archivoAuger);
+    ifstream archivoXmax(nArchivoXmax);
     // bool header = true;
-    if(!archivo.is_open()){
-        cout << "No se pudo abrir el archivo del Auger: " << archivoAuger << endl;
+    if(!archivoXmax.is_open()){
+        cout << "No se pudo abrir el archivo con la info de Xmax: " << nArchivoXmax << endl;
         exit(1);
     }
     else{
-        cout << "Extrayendo datos de: " << archivoAuger << endl;
+        cout << "Extrayendo datos de: " << nArchivoXmax << endl;
     }
     unsigned long id;
     float th, ra, dec, E, Xmax;
@@ -486,7 +478,7 @@ void Analisis::porRigidez(bool acumulado){
     //     string linea;
     //     getline(archivo, linea);
     // }
-    while(archivo >> id >> th >> ra >> dec >> E >> Xmax){ //el bineado deberia hacerlo aca en C++
+    while(archivoXmax >> id >> th >> ra >> dec >> E >> Xmax){ //el bineado deberia hacerlo aca en C++
         RayoCosmico rc;
         rc.posTierra = {ang_a_rad(ra), ang_a_rad(dec)};
         rc.E = E;
@@ -496,33 +488,31 @@ void Analisis::porRigidez(bool acumulado){
         datosAuger.push_back(rc);
         nAuger++; //! ojo que esto deberia ver que no se solape con cargarDatosAuger();
     }
-    archivo.close();
+    archivoXmax.close();
     cout << "Numero de eventos total: " << nAuger << endl;
 
     // Bineo los eventos por sen2(th)
-    int Nbinsth = 5; //la cantidad de bins que separo en sen2(th)
     vector<vector<RayoCosmico>> datosAuger_bin;
-    datosAuger_bin.resize(Nbinsth+1);
-    vector<int> bins_sen2th = digitize(sen2ths, linspace(0.0, sin(ang_a_rad(60.0))*sin(ang_a_rad(60.0)), Nbinsth+1));
+    datosAuger_bin.resize(nBinsth+1);
+    vector<int> bins_sen2th = digitize(sen2ths, linspace(0.0, sin(ang_a_rad(60.0))*sin(ang_a_rad(60.0)), nBinsth+1));
     for(int i = 0; i < datosAuger.size(); i++){
         int bin = bins_sen2th[i];
         if(datosAuger[i].Xmax == 0.0) bin = 0; // los eventos con Xmax != 0.0 (que son los que tienen info de Xmax) van al bin 0
         datosAuger_bin[bin].push_back(datosAuger[i]);
     }
+
     // Calculo el resultado sumandole un sigma al Xmax
     random_device rd;
     mt19937 gen(rd());
     normal_distribution<float> dist(0.0, 1.0);
-    int nSim2 = 20000;
-    vector<resultData> resultadoAcumulado;
+    vector<resultAcum> resultadoAcumulado;
     vector<resultData2> resultadoNoAcumulado;
     // Escribo los resultados en un archivo
-    string guardarEn = "Resultados/Univ/1E6S_pv_pR_" + to_string(Nbinsth) + "bst_40s.dat";
-    // string guardarEn = "Resultados/testeando.dat";
+    string guardarEn = "Resultados/Univ/5bst/pR_40s_gpushort.dat";
     cout << "Guardando resultados en: " << guardarEn << endl;
     ofstream archivo2(guardarEn,ios::app);
-    for(int n = 0; n < nSim2; n++){
-        if(n % (nSim2/10) == 0) barraProgreso(n, nSim2);
+    for(int n = 0; n < nSimRandom; n++){
+        if(n % (nSimRandom < 10 ? 1:nSimRandom/10) == 0) barraProgreso(n, nSimRandom);
         inicializarNumerosAleatorios(time(NULL) | n); // aseguro que los numeros aleatorios son distintos en cada simulacion
         vector<vector<RayoCosmico>> datosRC_bin = datosAuger_bin; // hago una copia de los datos para no modificar los originales
         for(int i = 0; i < datosRC_bin.size(); i++){
@@ -532,15 +522,16 @@ void Analisis::porRigidez(bool acumulado){
             }
         }
         if(acumulado){
-            resultadoAcumulado = porRigidezAcumulado(nAuger, Nbinsth, datosRC_bin, obj, EBusq, nSim);
+            resultadoAcumulado = porRigidezAcumulado(nBinsth, datosRC_bin, obj, pv, fracs, nSim);
             for(int i = 0; i < resultadoAcumulado.size(); i++) archivo2 << resultadoAcumulado[i].f << " " << resultadoAcumulado[i].pv << " " << 
                                                                 resultadoAcumulado[i].nRC << " " << resultadoAcumulado[i].nObs << endl;
         }
         else{
-            resultadoNoAcumulado = porRigidezNoAcumulado(nAuger, Nbinsth, datosRC_bin, obj, EBusq, nSim);
-            for(int i = 0; i < resultadoNoAcumulado.size(); i++) archivo2 << resultadoNoAcumulado[i].rango[0] << " " << resultadoNoAcumulado[i].rango[1] << " " 
-                                                                    << resultadoNoAcumulado[i].pv << " " << resultadoNoAcumulado[i].nRC << " " << resultadoNoAcumulado[i].nObs << endl;
+            // resultadoNoAcumulado = porRigidezNoAcumulado(nAuger, Nbinsth, datosRC_bin, obj, EBusq, nSim);
+            // for(int i = 0; i < resultadoNoAcumulado.size(); i++) archivo2 << resultadoNoAcumulado[i].rango[0] << " " << resultadoNoAcumulado[i].rango[1] << " " 
+                                                                    // << resultadoNoAcumulado[i].pv << " " << resultadoNoAcumulado[i].nRC << " " << resultadoNoAcumulado[i].nObs << endl;
         }
     }
+    barraProgreso(nSimRandom, nSimRandom);
     archivo2.close();
 }

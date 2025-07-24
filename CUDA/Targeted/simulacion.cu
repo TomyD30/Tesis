@@ -53,7 +53,8 @@ void inicializarNumerosAleatorios(unsigned long long seed_){
     cudaMemcpyToSymbol(seed, &h_seed, sizeof(unsigned long long));
 }
 void cambiarSemilla(int cambio){
-    h_seed = h_seed | cambio; //esto es para que no se repitan los numeros aleatorios
+    // h_seed = h_seed | cambio; //esto es para que no se repitan los numeros aleatorios
+    h_seed ^= ((unsigned long long)cambio * 0x9e3779b97f4a7c15ULL);
     cudaMemcpyToSymbol(seed, &h_seed, sizeof(unsigned long long));
 }
 

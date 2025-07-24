@@ -4,3 +4,7 @@ Datos/
 *.exe
 C++/Resultados
 Resultados/
+Makefile
+*.sh
+main
+*.o*
