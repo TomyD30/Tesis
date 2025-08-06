@@ -15,12 +15,14 @@ struct RayosCosmicos{ //! Usar estructura de arrays en vez de arrays de estructu
 struct pvalueData{
     float pv, Eth, ang;
     int nObs;
+    double postTrial;
 };
 struct resultAcum{
     double f, pv;
     int nRC, nObs;
+    double postTrial;
 };
-struct resultData2{
+struct resultNoAcum{
     vector<float> rango;
     double pv;
     int nRC, nObs;
@@ -53,17 +55,22 @@ class Analisis{
         __host__ __device__ void separarEventos(coordEc obj, const RayosCosmicos &eventos, int *nEvxEyA);
 
         // Calcula p-value centrado en un objeto
-        void targetedPValue(int nSim);
+        void pvalueAprox(int nSim);
         // Hace la penalizacion en el estudio targeted
-        void targetedPenalization(int nSim, float pvalue);
+        double penalizacionAprox(int nSim, float pvalue, const float *nEsp, const RayosCosmicos &datosRC);
 
-        pvalueData pvaluePuntual(RayosCosmicos &datosRC, coordEc obj, int nSim, const pvalueData &pv);
+        void pvalue(int nSim);
+
+        void preVSpost();
+
+        pvalueData pvaluePuntual(RayosCosmicos &datosRC, coordEc obj, int nSim, const pvalueData &pv, bool penalizar = true);
 
         // Cuenta la cantidad de eventos por bin de energia
         void calcularnEvxE(int*, float*,int);
         vector<resultAcum> porRigidezAcumulado(int nBinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim);
-        vector<resultData2> porRigidezNoAcumulado(int nRC, int Nbinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, float *EBusq, int nSim);
-        void porRigidezRandom(string nArchivoXmax, int nSimRandom, const pvalueData &pv, vector<float> fracs, vector<int> nSim, bool acumulado = true, int nBinsth = 5);
+        vector<resultNoAcum> porRigidezNoAcumulado(int nBinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, const pvalueData &pv, const vector<vector<float>> &rangos, const vector<int> &nSim);
+        void porRigidezRandom(string nArchivoXmax, int nSimRandom, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth = 5);
+        void porRigidezRandomNoAcumulado(string nArchivoXmax, int nSimRandom, const pvalueData &pv, const vector<vector<float>> &rangos, const vector<int> &nSim, int nBinsth = 5);
 };
 
 // Calcula un histograma nEvSim de eventos simulados siguiendo la distribucion de energias, teniendo en cuenta su angulo respecto a obj
