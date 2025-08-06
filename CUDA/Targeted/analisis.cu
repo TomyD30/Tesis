@@ -305,7 +305,6 @@ void Analisis::pvalue(int nSim){
 
 double Analisis::penalizacionAprox(int nSim, float pvalue, const float *nEsp, const RayosCosmicos &datosRC){
     int nRC = datosRC.n;
-
     // Calculo el numero de eventos por bin de energia en los datos del Auger
     int nEvxE[EBINS] = {0}; //esto puede ir directamente en device en este caso
     calcularnEvxE(nEvxE, datosRC.E, nRC);

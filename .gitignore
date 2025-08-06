@@ -8,3 +8,6 @@ Makefile
 *.sh
 main
 *.o*
+*.dat
+*.txt
+core.*

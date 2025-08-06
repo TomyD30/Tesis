@@ -11,3 +11,5 @@ do { \
         exit(EXIT_FAILURE); \
     } \
 } while (0)
+
+int obtenerNumeroTotalThreads();
