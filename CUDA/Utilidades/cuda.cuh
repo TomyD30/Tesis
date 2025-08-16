@@ -13,3 +13,4 @@ do { \
 } while (0)
 
 int obtenerNumeroTotalThreads();
+int numMaxThreadsPorBloque();
