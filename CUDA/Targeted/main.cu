@@ -30,19 +30,26 @@ int main(int argc, char* argv[]){
     // Archivo de datos del Auger
     // string nArchivoAuger = "../../Datos/datos2022_32EeV.dat";
     // analisis.cargarDatosAuger(nArchivoAuger, 32.0);
-    // analisis.pvalue(1000000000);
-    // analisis.targetedPValue(1000000);
+    // analisis.pvalueAprox(1000000, true, 100000000);
     // Pre-trial vs Post-trial
     // analisis.preVSpost();
 
     // Pseudo-Rigidez
-    string archivoAugerXmax = "../../Datos/Univ/datos2022_38EeV_Xmax.dat";
-    int nSimRandom = 1;
+    string archivoAugerXmax = "../../Datos/Univ(test7)/2022_38EeV_Xmax.dat";
     pvalueData pv = {2.1e-7, 38.0, 27.0};
 
+    // vector<float> fracs = {0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0};
+    // vector<int> nSim = {1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000};
+    // analisis.porRigidez(archivoAugerXmax, pv, fracs, nSim, 5);
+
+    // Random
+    int nSimRandom = 10000;
+
     // Acumulado
-    vector<float> fracs = {0.0,0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0};
-    vector<int> nSim = {1000000,1000000, 1000000, 1000000, 1000000, 1000000, 100000, 100000, 100000, 100000, 100000};
+    // vector<float> fracs = {0.0};
+    // vector<int> nSim = {10000000};
+    vector<float> fracs = {0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9};
+    vector<int> nSim = {1000000, 1000000, 1000000, 1000000, 100000, 100000, 100000, 100000, 100000};
     analisis.porRigidezRandom(archivoAugerXmax, nSimRandom, pv, fracs, nSim, 5);
 
     // No acumulado

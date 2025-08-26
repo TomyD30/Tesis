@@ -15,11 +15,13 @@ struct RayosCosmicos{ //! Usar estructura de arrays en vez de arrays de estructu
 struct pvalueData{
     float pv, Eth, ang;
     int nObs;
+    float nEsp;
     double postTrial;
 };
 struct resultAcum{
     double f, pv;
     int nRC, nObs;
+    float nEsp;
     double postTrial;
 };
 struct resultNoAcum{
@@ -55,7 +57,7 @@ class Analisis{
         __host__ __device__ void separarEventos(coordEc obj, const RayosCosmicos &eventos, int *nEvxEyA);
 
         // Calcula p-value centrado en un objeto
-        void pvalueAprox(int nSim);
+        void pvalueAprox(int nSim, bool penalizar = false, int nSimPost = 0);
         // Hace la penalizacion en el estudio targeted
         double penalizacionAprox(int nSim, float pvalue, const float *nEsp, const RayosCosmicos &datosRC);
 
@@ -69,6 +71,7 @@ class Analisis{
         void calcularnEvxE(int*, float*,int);
         vector<resultAcum> porRigidezAcumulado(int nBinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim);
         vector<resultNoAcum> porRigidezNoAcumulado(int nBinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, const pvalueData &pv, const vector<vector<float>> &rangos, const vector<int> &nSim);
+        void porRigidez(string nArchivoXmax, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth = 5);
         void porRigidezRandom(string nArchivoXmax, int nSimRandom, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth = 5);
         void porRigidezRandomNoAcumulado(string nArchivoXmax, int nSimRandom, const pvalueData &pv, const vector<vector<float>> &rangos, const vector<int> &nSim, int nBinsth = 5);
 };
