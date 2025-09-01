@@ -86,10 +86,13 @@ class Analisis{
         void porRigidezRandomNoAcumulado(string nArchivoXmax, int nSimRandom, const pvalueData &pv, const vector<vector<float>> &rangos, const vector<int> &nSim, int nBinsth = 5);
         void porPseudoRigidezEscenario(string nArchivoXmax, unsigned int nSimRandom, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth = 5);
         
-        
         // Rigidez
-        vector<resultAcum> porPseudoRigidezAcumulado(int nBinsth, vector<vector<RayoCosmico2>> &datosRC_bin, const coordEc &obj, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim)
+        vector<resultAcum> porRigidezAcumulado(int nBinsth, vector<vector<RayoCosmico2>> &datosRC_bin, const coordEc &obj, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim);
         void porRigidezEscenario(string nArchivoXmax, unsigned int nSimRandom, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth = 5);
+
+        // Penalizaciones
+        void SCANrandom(string nArchivoXmax, int nSimRandom, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth);
+        void penDirArribIso(string nArchivoXmax, int nSimRandom, const vector<float> &fracs, const vector<int> &nSim, int nBinsth);
 };
 
 // Calcula un histograma nEvSim de eventos simulados siguiendo la distribucion de energias, teniendo en cuenta su angulo respecto a obj
