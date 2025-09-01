@@ -34,6 +34,7 @@ struct coordEc{
 float ang_a_rad(float);
 struct RayoCosmico{
     coordEc posTierra;
+    unsigned long id;
     float E;
     float th;
     float Xmax;

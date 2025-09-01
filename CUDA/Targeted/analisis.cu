@@ -526,7 +526,7 @@ pvalueData Analisis::pvaluePuntual(RayosCosmicos &datosRC, coordEc obj, int nSim
     return {pvalue, pv.Eth, pv.ang, nObs, nEsp, postTrial};
 }
 
-vector<resultAcum> Analisis::porRigidezAcumulado(int nBinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim){
+vector<resultAcum> Analisis::porPseudoRigidezAcumulado(int nBinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim){
     // Chequeos
     if(datosRC_bin.size() != nBinsth+1){
         cout << "Error: datosRC_bin debe tener " << nBinsth+1 << " bins, pero tiene " << datosRC_bin.size() << endl;
@@ -546,7 +546,7 @@ vector<resultAcum> Analisis::porRigidezAcumulado(int nBinsth, vector<vector<Rayo
                   });
     }
 
-    int nRC = 0, nRC_xMax = 0; // total, total con info de Xmax
+    int nRC = 0, nRC_xMax = 0; // total con info de Xmax
     int evPorBin[nBinsth+1];
     for(int i = 0; i <= nBinsth; i++){
         evPorBin[i] = datosRC_bin[i].size();
@@ -700,7 +700,7 @@ void Analisis::porRigidez(string nArchivoXmax, const pvalueData &pv, const vecto
 
     vector<resultAcum> resultado;
     // Escribo los resultados en un archivo
-    string guardarEn = "Resultados/Univ(test7)/5bst/A27E38.dat";
+    string guardarEn = "Resultados/Univ/5bst/test.dat";
     cout << "Guardando resultados en: " << guardarEn << endl;
     ofstream archivo2(guardarEn,ios::app);
     inicializarNumerosAleatorios(time(NULL));
@@ -711,11 +711,89 @@ void Analisis::porRigidez(string nArchivoXmax, const pvalueData &pv, const vecto
     archivo2.close();
 }
 
+// aca me di cuenta que no hace falta calcularHistograma por cada simulacion: siempre es el mismo nEsp como func de la frac
+// void Analisis::porRigidezRandom(string nArchivoXmax, int nSimRandom, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth){
+//     // cout << "Iniciando porRigidezRandom..." << endl;
+//     // cout << "Parametros:" << endl;
+//     // cout << "Archivo de Xmax: " << nArchivoXmax << endl;
+//     // cout << "Numero de simulaciones random: " << nSimRandom << endl;
+//     // Cargo los datos que tienen la info de Xmax
+//     ifstream archivoXmax(nArchivoXmax);
+//     // bool header = true;
+//     if(!archivoXmax.is_open()){
+//         cout << "No se pudo abrir el archivo con la info de Xmax: " << nArchivoXmax << endl;
+//         exit(1);
+//     }
+//     else{
+//         cout << "Extrayendo datos de Xmax de: " << nArchivoXmax << endl;
+//     }
+//     unsigned long id;
+//     float th, ra, dec, E, Xmax;
+//     vector<RayoCosmico> datosAuger;
+//     vector<double> sen2ths;
+//     int nAuger = 0;
+//     // if(header){// si tiene header, lo salto
+//     //     string linea;
+//     //     getline(archivo, linea);
+//     // }
+//     while(archivoXmax >> id >> th >> ra >> dec >> E >> Xmax){ //el bineado deberia hacerlo aca en C++
+//         RayoCosmico rc;
+//         rc.posTierra = {ang_a_rad(ra), ang_a_rad(dec)};
+//         rc.E = E;
+//         rc.th = ang_a_rad(th);
+//         rc.Xmax = Xmax;
+//         sen2ths.push_back(sin(ang_a_rad(th))*sin(ang_a_rad(th)));
+//         datosAuger.push_back(rc);
+//         nAuger++; //! ojo que esto deberia ver que no se solape con cargarDatosAuger();
+//     }
+//     archivoXmax.close();
+//     cout << "Numero de eventos total: " << nAuger << endl;
+
+//     // Bineo los eventos por sen2(th)
+//     vector<vector<RayoCosmico>> datosAuger_bin;
+//     datosAuger_bin.resize(nBinsth+1);
+//     vector<int> bins_sen2th = digitize(sen2ths, linspace(0.0, sin(ang_a_rad(60.0))*sin(ang_a_rad(60.0)), nBinsth+1));
+//     for(int i = 0; i < datosAuger.size(); i++){
+//         int bin = bins_sen2th[i];
+//         if(datosAuger[i].Xmax == 0.0) bin = 0; // los eventos con Xmax != 0.0 (que son los que tienen info de Xmax) van al bin 0
+//         datosAuger_bin[bin].push_back(datosAuger[i]);
+//     }
+
+//     // Calculo el resultado sumandole un sigma al Xmax
+//     random_device rd;
+//     mt19937 gen(rd());
+//     normal_distribution<float> dist(0.0, 1.0);
+//     vector<resultAcum> resultado;
+//     // Escribo los resultados en un archivo
+//     string guardarEn = "Resultados/Univ/5bst/test_40s.dat";
+//     cout << "Guardando resultados en: " << guardarEn << endl;
+//     ofstream archivo2(guardarEn,ios::app);
+//     for(int n = 0; n < nSimRandom; n++){
+//         if(n % (nSimRandom < 10 ? 1:nSimRandom/10) == 0) barraProgreso(n, nSimRandom);
+//         inicializarNumerosAleatorios(time(NULL) | n); // aseguro que los numeros aleatorios son distintos en cada simulacion
+//         vector<vector<RayoCosmico>> datosRC_bin = datosAuger_bin; // hago una copia de los datos para no modificar los originales
+//         for(int i = 0; i < datosRC_bin.size(); i++){
+//             for(int j = 0; j < datosRC_bin[i].size(); j++){
+//                 datosRC_bin[i][j].Xmax += 40*dist(gen);
+//                 // datosRC_bin[i][j].E += 0.07*datosRC_bin[i][j].E*dist(gen);
+//             }
+//         }
+//         resultado = porRigidezAcumulado(nBinsth, datosRC_bin, obj, pv, fracs, nSim);
+//         for(int i = 0; i < resultado.size(); i++) archivo2 << resultado[i].f << " " << resultado[i].pv << " " << 
+//                                                             resultado[i].nRC << " " << resultado[i].nObs << " " <<
+//                                                             resultado[i].nEsp << " " << resultado[i].postTrial << endl;
+//     }
+//     barraProgreso(nSimRandom, nSimRandom);
+//     archivo2.close();
+// }
 void Analisis::porRigidezRandom(string nArchivoXmax, int nSimRandom, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth){
-    // cout << "Iniciando porRigidezRandom..." << endl;
-    // cout << "Parametros:" << endl;
-    // cout << "Archivo de Xmax: " << nArchivoXmax << endl;
-    // cout << "Numero de simulaciones random: " << nSimRandom << endl;
+    // Chequeos
+    if(fracs.size() != nSim.size()){
+        cout << "Error: fracs y nSim deben tener la misma cantidad de elementos" << endl;
+        exit(1);
+    }
+    
+    
     // Cargo los datos que tienen la info de Xmax
     ifstream archivoXmax(nArchivoXmax);
     // bool header = true;
@@ -731,11 +809,7 @@ void Analisis::porRigidezRandom(string nArchivoXmax, int nSimRandom, const pvalu
     vector<RayoCosmico> datosAuger;
     vector<double> sen2ths;
     int nAuger = 0;
-    // if(header){// si tiene header, lo salto
-    //     string linea;
-    //     getline(archivo, linea);
-    // }
-    while(archivoXmax >> id >> th >> ra >> dec >> E >> Xmax){ //el bineado deberia hacerlo aca en C++
+    while(archivoXmax >> id >> th >> ra >> dec >> E >> Xmax){
         RayoCosmico rc;
         rc.posTierra = {ang_a_rad(ra), ang_a_rad(dec)};
         rc.E = E;
@@ -743,7 +817,7 @@ void Analisis::porRigidezRandom(string nArchivoXmax, int nSimRandom, const pvalu
         rc.Xmax = Xmax;
         sen2ths.push_back(sin(ang_a_rad(th))*sin(ang_a_rad(th)));
         datosAuger.push_back(rc);
-        nAuger++; //! ojo que esto deberia ver que no se solape con cargarDatosAuger();
+        nAuger++;
     }
     archivoXmax.close();
     cout << "Numero de eventos total: " << nAuger << endl;
@@ -758,29 +832,87 @@ void Analisis::porRigidezRandom(string nArchivoXmax, int nSimRandom, const pvalu
         datosAuger_bin[bin].push_back(datosAuger[i]);
     }
 
+    // Calculo una vez nEsp como func de la frac
+    vector<vector<RayoCosmico>> datosAuger_bin_copia = datosAuger_bin; // hago una copia de los datos para no modificar los originales
+    vector<resultAcum> resultado_base = porRigidezAcumulado(nBinsth, datosAuger_bin_copia, obj, pv, fracs, nSim);
+    vector<float> nEsp_base;
+    for(int i = 0; i < resultado_base.size(); i++) nEsp_base.push_back(resultado_base[i].nEsp);
+
     // Calculo el resultado sumandole un sigma al Xmax
     random_device rd;
     mt19937 gen(rd());
     normal_distribution<float> dist(0.0, 1.0);
     vector<resultAcum> resultado;
     // Escribo los resultados en un archivo
-    string guardarEn = "Resultados/Univ(test7)/5bst/A27E38_40s.dat";
+    string guardarEn = "Resultados/Univ/5bst/A27E38test_40s.dat";
     cout << "Guardando resultados en: " << guardarEn << endl;
     ofstream archivo2(guardarEn,ios::app);
     for(int n = 0; n < nSimRandom; n++){
         if(n % (nSimRandom < 10 ? 1:nSimRandom/10) == 0) barraProgreso(n, nSimRandom);
-        inicializarNumerosAleatorios(time(NULL) | n); // aseguro que los numeros aleatorios son distintos en cada simulacion
         vector<vector<RayoCosmico>> datosRC_bin = datosAuger_bin; // hago una copia de los datos para no modificar los originales
+        // Modifico aleatoriamente los Xmax
         for(int i = 0; i < datosRC_bin.size(); i++){
             for(int j = 0; j < datosRC_bin[i].size(); j++){
                 datosRC_bin[i][j].Xmax += 40*dist(gen);
                 // datosRC_bin[i][j].E += 0.07*datosRC_bin[i][j].E*dist(gen);
             }
         }
-        resultado = porRigidezAcumulado(nBinsth, datosRC_bin, obj, pv, fracs, nSim);
-        for(int i = 0; i < resultado.size(); i++) archivo2 << resultado[i].f << " " << resultado[i].pv << " " << 
-                                                            resultado[i].nRC << " " << resultado[i].nObs << " " <<
-                                                            resultado[i].nEsp << " " << resultado[i].postTrial << endl;
+        // Ordeno por pseudo-rigidez en cada bin
+        for(int bin = 1; bin <= nBinsth; bin++){
+            std::sort(datosRC_bin[bin].begin(), datosRC_bin[bin].end(), 
+                    [](const RayoCosmico &a, const RayoCosmico &b) {
+                        return pseudoRigidez(a.E,Xmax_a_Xmax19(a.E,a.Xmax)) > pseudoRigidez(b.E,Xmax_a_Xmax19(b.E,b.Xmax));
+                    });
+        }
+        int nRC = 0, nRC_xMax = 0; // total con info de Xmax
+        int evPorBin[nBinsth+1];
+        for(int i = 0; i <= nBinsth; i++){
+            evPorBin[i] = datosRC_bin[i].size();
+            nRC += evPorBin[i];
+            if(i > 0) nRC_xMax += evPorBin[i];
+        }
+        int sacados = 0; //como la division en bins puede no ser entera, cuento cuantos eventos saque
+        //loop sobre porcentaje de livianos que voy a descartar
+        for(int p = 0; p < fracs.size(); p++){
+            // Saco fracs[p] eventos de cada bin (= a sacar fracs[p] del total)
+            for(int bin = 1; bin <= nBinsth; bin++){
+                for(int i = (p == 0? 0:std::round(fracs[p-1]*evPorBin[bin])); i < std::round(fracs[p]*evPorBin[bin]); i++){
+                    if(datosRC_bin[bin].size() != 0) datosRC_bin[bin].pop_back(), sacados++;
+                }
+            }
+            // todo esto no hace falta puedo calcular directamente los eventos en el bin de interes
+            int nRC_p = nRC - sacados;
+            int n_ = 0;
+            RayosCosmicos datosRC;
+            datosRC.n = nRC_p;
+            datosRC.E = new float[nRC_p];
+            datosRC.posTierra = new coordEc[nRC_p];
+            for(int bin = 0; bin <= nBinsth; bin++){
+                for(int i = 0; i < datosRC_bin[bin].size(); i++){
+                    datosRC.E[n_] = datosRC_bin[bin][i].E;
+                    datosRC.posTierra[n_] = datosRC_bin[bin][i].posTierra;
+                    n_++;
+                }
+            }
+            int *nEvs = new int[EBINS*ANGBINS]();
+            separarEventos(obj, datosRC, nEvs);
+            int ebin_pv = pv.Eth - EBusq[0];
+            int angbin = angBin(pv.ang) - 1; // el -1 es porque el angulo es el limite superior del bin
+            int idx = ebin_pv*ANGBINS + angbin;
+            float nEsp = nEsp_base[p];
+            int nObs = nEvs[idx];
+            float pvalue;
+            if(nObs != 0) pvalue = binomialProbabilityGreaterThan(nRC_p, nObs, nEsp/nRC_p);
+            else pvalue = 1.0;
+            double postTrial = 0.0;
+            // if(penalizar){
+            //     float nEsp2[EBINS*ANGBINS];
+            //     for(int idx = 0; idx < EBINS*ANGBINS; idx++) nEsp2[idx] = 1.0*h_nEvSim[idx]/nSim;
+            //     postTrial = penalizacionAprox(nSim*100, pvalue, nEsp2, datosRC);
+            // }
+            archivo2 << 1.0*sacados/nRC_xMax << " " << pvalue << " " << nRC_p << " " << nObs << " " << nEsp << " " << postTrial << endl;
+            delete[] nEvs;
+        }
     }
     barraProgreso(nSimRandom, nSimRandom);
     archivo2.close();
@@ -835,7 +967,7 @@ void Analisis::porRigidezRandomNoAcumulado(string nArchivoXmax, int nSimRandom, 
     normal_distribution<float> dist(0.0, 1.0);
     vector<resultNoAcum> resultado;
     // Escribo los resultados en un archivo
-    string guardarEn = "Resultados/Univ/5bst/NoAcum/A27E38.dat";
+    string guardarEn = "Resultados/Univ/5bst/NoAcum/A27E38_40s.dat";
     cout << "Guardando resultados en: " << guardarEn << endl;
     ofstream archivo2(guardarEn,ios::app);
     for(int n = 0; n < nSimRandom; n++){
@@ -852,6 +984,379 @@ void Analisis::porRigidezRandomNoAcumulado(string nArchivoXmax, int nSimRandom, 
         for(int i = 0; i < resultado.size(); i++) 
             archivo2 << resultado[i].rango[0] << " " << resultado[i].rango[1] << " " << resultado[i].pv << " " << 
                         resultado[i].nRC << " " << resultado[i].nObs << endl;
+    }
+    barraProgreso(nSimRandom, nSimRandom);
+    archivo2.close();
+}
+
+
+#include <map>
+#include <random>
+#include <set>
+
+vector<RayoCosmico> agruparYTomarMuestra(vector<RayoCosmico> &eventos) {
+    // Agrupar eventos por id
+    map<unsigned long, vector<int>> eventosPorId;
+    for (int i = 0; i < eventos.size(); i++) {
+        eventosPorId[eventos[i].id].push_back(i);
+    }
+
+    // Tomar una muestra aleatoria de un evento por id
+    set<int> indicesSeleccionados;
+    random_device rd;
+    mt19937 gen(rd());
+    for (auto it = eventosPorId.begin(); it != eventosPorId.end(); ++it) {
+        unsigned long id = it->first;
+        vector<int>& indices = it->second;
+        uniform_int_distribution<> dis(0, indices.size() - 1);
+        indicesSeleccionados.insert(indices[dis(gen)]);
+    }
+
+    // Crear la nueva estructura RayosCosmicos con la muestra seleccionada
+    int nMuestra = indicesSeleccionados.size();
+    vector<RayoCosmico> muestra(nMuestra);
+
+    int idx = 0;
+    for (int i : indicesSeleccionados) {
+        muestra[idx].id = eventos[i].id;
+        muestra[idx].posTierra = eventos[i].posTierra;
+        muestra[idx].E = eventos[i].E;
+        muestra[idx].th = eventos[i].th;
+        muestra[idx].Xmax = eventos[i].Xmax;
+        idx++;
+    }
+    return muestra;
+}
+
+// Estudio de escenarios
+void Analisis::porPseudoRigidezEscenario(string nArchivoXmax, unsigned int nSimRandom, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth){
+    // Chequeos
+    if(fracs.size() != nSim.size()){
+        cout << "Error: fracs y nSim deben tener la misma cantidad de elementos" << endl;
+        exit(1);
+    }
+    
+    ifstream archivoXmax(nArchivoXmax);
+    if(!archivoXmax.is_open()){
+        cout << "No se pudo abrir el archivo con la info de Xmax: " << nArchivoXmax << endl;
+        exit(1);
+    }
+    else{
+        cout << "Extrayendo datos de Xmax de: " << nArchivoXmax << endl;
+    }
+    unsigned long id;
+    float th, ra, dec, E, Xmax;
+    int Z;
+    vector<RayoCosmico> datosAuger;
+    int nAuger = 0;
+    while(archivoXmax >> id >> ra >> dec >> th >> E >> Z >> Xmax){
+        RayoCosmico rc;
+        rc.id = id;
+        rc.posTierra = {ang_a_rad(ra), ang_a_rad(dec)};
+        rc.E = E;
+        rc.th = ang_a_rad(th);
+        rc.Xmax = Xmax;
+        datosAuger.push_back(rc);
+        nAuger++;
+    }
+    archivoXmax.close();
+    cout << "Numero de eventos total: " << nAuger << endl;
+
+    vector<RayoCosmico> muestraRandom_base = agruparYTomarMuestra(datosAuger);
+    vector<double> sen2ths;
+    for(int i = 0; i < muestraRandom_base.size(); i++) sen2ths.push_back(sin(ang_a_rad(muestraRandom_base[i].th))*sin(ang_a_rad(muestraRandom_base[i].th)));
+    vector<vector<RayoCosmico>> muestraBineada_random;
+    muestraBineada_random.resize(nBinsth+1);
+    vector<int> bins_sen2th_base = digitize(sen2ths, linspace(0.0, sin(ang_a_rad(60.0))*sin(ang_a_rad(60.0)), nBinsth+1));
+    for(int i = 0; i < muestraRandom_base.size(); i++){
+        int bin = bins_sen2th_base[i];
+        if(muestraRandom_base[i].Xmax == 0.0) bin = 0; // los eventos con Xmax == 0.0 (que son los que no tienen info de Xmax) van al bin 0
+        muestraBineada_random[bin].push_back(muestraRandom_base[i]);
+    }
+    vector<resultAcum> resultado_base = porRigidezAcumulado(nBinsth, muestraBineada_random, obj, pv, fracs, nSim);
+    vector<float> nEsp_base;
+    for(int i = 0; i < resultado_base.size(); i++) nEsp_base.push_back(resultado_base[i].nEsp);
+
+    string guardarEn = "Resultados/Univ/5bst/sc2_A27E38_1e8sim.dat";
+    cout << "Guardando resultados en: " << guardarEn << endl;
+    ofstream archivo2(guardarEn,ios::app);
+    for(unsigned int n = 0; n < nSimRandom; n++){
+        if(n % (nSimRandom < 10 ? 1:nSimRandom/10) == 0) barraProgreso(n, nSimRandom);
+        vector<RayoCosmico> muestraRandom = agruparYTomarMuestra(datosAuger);
+        // Bineo los eventos por sen2(th)
+        vector<vector<RayoCosmico>> muestraRandom_bineada;
+        muestraRandom_bineada.resize(nBinsth+1);
+        vector<int> bins_sen2th = digitize(sen2ths, linspace(0.0, sin(ang_a_rad(60.0))*sin(ang_a_rad(60.0)), nBinsth+1));
+        for(int i = 0; i < muestraRandom.size(); i++){
+            int bin = bins_sen2th[i];
+            if(muestraRandom[i].Xmax == 0.0) bin = 0, bins_sen2th[i] = 0; // los eventos con Xmax == 0.0 (que son los que no tienen info de Xmax) van al bin 0
+            muestraRandom_bineada[bin].push_back(muestraRandom[i]);
+        }
+        // Ordeno por pseudo-rigidez en cada bin
+        for(int bin = 1; bin <= nBinsth; bin++){
+            std::sort(muestraRandom_bineada[bin].begin(), muestraRandom_bineada[bin].end(), 
+                    [](const RayoCosmico &a, const RayoCosmico &b) {
+                        return pseudoRigidez(a.E,Xmax_a_Xmax19(a.E,a.Xmax)) > pseudoRigidez(b.E,Xmax_a_Xmax19(b.E,b.Xmax));
+                    });
+        }
+        int nRC = 0, nRC_xMax = 0; // total con info de Xmax
+        int evPorBin[nBinsth+1];
+        for(int i = 0; i <= nBinsth; i++){
+            evPorBin[i] = muestraRandom_bineada[i].size();
+            nRC += evPorBin[i];
+            if(i > 0) nRC_xMax += evPorBin[i];
+        }
+        int sacados = 0; //como la division en bins puede no ser entera, cuento cuantos eventos saque
+        //loop sobre porcentaje de livianos que voy a descartar
+        for(int p = 0; p < fracs.size(); p++){
+            // Saco fracs[p] eventos de cada bin (= a sacar fracs[p] del total)
+            for(int bin = 1; bin <= nBinsth; bin++){
+                for(int i = (p == 0? 0:std::round(fracs[p-1]*evPorBin[bin])); i < std::round(fracs[p]*evPorBin[bin]); i++){
+                    if(muestraRandom_bineada[bin].size() != 0) muestraRandom_bineada[bin].pop_back(), sacados++;
+                }
+            }
+            // todo esto no hace falta puedo calcular directamente los eventos en el bin de interes
+            int nRC_p = nRC - sacados;
+            int n_ = 0;
+            RayosCosmicos datosRC;
+            datosRC.n = nRC_p;
+            datosRC.E = new float[nRC_p];
+            datosRC.posTierra = new coordEc[nRC_p];
+            for(int bin = 0; bin <= nBinsth; bin++){
+                for(int i = 0; i < muestraRandom_bineada[bin].size(); i++){
+                    datosRC.E[n_] = muestraRandom_bineada[bin][i].E;
+                    datosRC.posTierra[n_] = muestraRandom_bineada[bin][i].posTierra;
+                    n_++;
+                }
+            }
+            int *nEvs = new int[EBINS*ANGBINS]();
+            separarEventos(obj, datosRC, nEvs);
+            int ebin_pv = pv.Eth - EBusq[0];
+            int angbin = angBin(pv.ang) - 1; // el -1 es porque el angulo es el limite superior del bin
+            int idx = ebin_pv*ANGBINS + angbin;
+            float nEsp = nEsp_base[p];
+            int nObs = nEvs[idx];
+            float pvalue;
+            if(nObs != 0) pvalue = binomialProbabilityGreaterThan(nRC_p, nObs, nEsp/nRC_p);
+            else pvalue = 1.0;
+            double postTrial = 0.0;
+            // if(penalizar){
+            //     float nEsp2[EBINS*ANGBINS];
+            //     for(int idx = 0; idx < EBINS*ANGBINS; idx++) nEsp2[idx] = 1.0*h_nEvSim[idx]/nSim;
+            //     postTrial = penalizacionAprox(nSim*100, pvalue, nEsp2, datosRC);
+            // }
+            archivo2 << 1.0*sacados/nRC_xMax << " " << pvalue << " " << nRC_p << " " << nObs << " " << nEsp << " " << postTrial << endl;
+            delete[] nEvs;
+        }
+    }
+    barraProgreso(nSimRandom, nSimRandom);
+    archivo2.close();
+}
+
+struct RayoCosmico2{
+    unsigned long id;
+    coordEc posTierra;
+    float E;
+    float th;
+    float Xmax;
+    int Z;
+};
+
+vector<RayoCosmico2> agruparYTomarMuestra2(vector<RayoCosmico2> &eventos) {
+    // Agrupar eventos por id
+    map<unsigned long, vector<int>> eventosPorId;
+    for (int i = 0; i < eventos.size(); i++) {
+        eventosPorId[eventos[i].id].push_back(i);
+    }
+
+    // Tomar una muestra aleatoria de un evento por id
+    set<int> indicesSeleccionados;
+    random_device rd;
+    mt19937 gen(rd());
+    for (auto it = eventosPorId.begin(); it != eventosPorId.end(); ++it) {
+        unsigned long id = it->first;
+        vector<int>& indices = it->second;
+        uniform_int_distribution<> dis(0, indices.size() - 1);
+        indicesSeleccionados.insert(indices[dis(gen)]);
+    }
+
+    // Crear la nueva estructura RayosCosmicos con la muestra seleccionada
+    int nMuestra = indicesSeleccionados.size();
+    vector<RayoCosmico2> muestra(nMuestra);
+
+    int idx = 0;
+    for (int i : indicesSeleccionados) {
+        muestra[idx].id = eventos[i].id;
+        muestra[idx].posTierra = eventos[i].posTierra;
+        muestra[idx].E = eventos[i].E;
+        muestra[idx].th = eventos[i].th;
+        muestra[idx].Xmax = eventos[i].Xmax;
+        muestra[idx].Z = eventos[i].Z;
+        idx++;
+    }
+    return muestra;
+}
+
+vector<RayoCosmico> agruparYTomarMuestra(vector<RayoCosmico> &eventos) {
+    // Agrupar eventos por id
+    map<unsigned long, vector<int>> eventosPorId;
+    for (int i = 0; i < eventos.size(); i++) {
+        eventosPorId[eventos[i].id].push_back(i);
+    }
+
+    // Tomar una muestra aleatoria de un evento por id
+    set<int> indicesSeleccionados;
+    random_device rd;
+    mt19937 gen(rd());
+    for (auto it = eventosPorId.begin(); it != eventosPorId.end(); ++it) {
+        unsigned long id = it->first;
+        vector<int>& indices = it->second;
+        uniform_int_distribution<> dis(0, indices.size() - 1);
+        indicesSeleccionados.insert(indices[dis(gen)]);
+    }
+
+    // Crear la nueva estructura RayosCosmicos con la muestra seleccionada
+    int nMuestra = indicesSeleccionados.size();
+    vector<RayoCosmico> muestra(nMuestra);
+
+    int idx = 0;
+    for (int i : indicesSeleccionados) {
+        muestra[idx].id = eventos[i].id;
+        muestra[idx].posTierra = eventos[i].posTierra;
+        muestra[idx].E = eventos[i].E;
+        muestra[idx].th = eventos[i].th;
+        muestra[idx].Xmax = eventos[i].Xmax;
+        idx++;
+    }
+    return muestra;
+}
+
+void Analisis::porRigidezEscenario(string nArchivoXmax, unsigned int nSimRandom, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth){
+    // Chequeos
+    if(fracs.size() != nSim.size()){
+        cout << "Error: fracs y nSim deben tener la misma cantidad de elementos" << endl;
+        exit(1);
+    }
+    
+    ifstream archivoXmax(nArchivoXmax);
+    if(!archivoXmax.is_open()){
+        cout << "No se pudo abrir el archivo con la info de Xmax: " << nArchivoXmax << endl;
+        exit(1);
+    }
+    else{
+        cout << "Extrayendo datos de Xmax de: " << nArchivoXmax << endl;
+    }
+    unsigned long id;
+    float th, ra, dec, E, Xmax;
+    int Z;
+    vector<RayoCosmico2> datosAuger;
+    int nAuger = 0;
+    while(archivoXmax >> id >> ra >> dec >> th >> E >> Z >> Xmax){
+        RayoCosmico2 rc;
+        rc.id = id;
+        rc.posTierra = {ang_a_rad(ra), ang_a_rad(dec)};
+        rc.E = E;
+        rc.th = ang_a_rad(th);
+        rc.Xmax = Xmax;
+        rc.Z = Z;
+        datosAuger.push_back(rc);
+        nAuger++;
+    }
+    archivoXmax.close();
+    cout << "Numero de eventos total: " << nAuger << endl;
+
+    vector<RayoCosmico2> muestraRandom_base = agruparYTomarMuestra2(datosAuger);
+    vector<double> sen2ths;
+    for(int i = 0; i < muestraRandom_base.size(); i++) sen2ths.push_back(sin(ang_a_rad(muestraRandom_base[i].th))*sin(ang_a_rad(muestraRandom_base[i].th)));
+    vector<vector<RayoCosmico>> muestraBineada_random;
+    muestraBineada_random.resize(nBinsth+1);
+    vector<int> bins_sen2th_base = digitize(sen2ths, linspace(0.0, sin(ang_a_rad(60.0))*sin(ang_a_rad(60.0)), nBinsth+1));
+    for(int i = 0; i < muestraRandom_base.size(); i++){
+        int bin = bins_sen2th_base[i];
+        if(muestraRandom_base[i].Xmax == 0.0) bin = 0; // los eventos con Xmax == 0.0 (que son los que no tienen info de Xmax) van al bin 0
+        RayoCosmico rc;
+        rc.id = muestraRandom_base[i].id;
+        rc.posTierra = muestraRandom_base[i].posTierra;
+        rc.E = muestraRandom_base[i].E;
+        rc.th = muestraRandom_base[i].th;
+        rc.Xmax = muestraRandom_base[i].Xmax;
+        muestraBineada_random[bin].push_back(rc);
+    }
+    vector<resultAcum> resultado_base = porRigidezAcumulado(nBinsth, muestraBineada_random, obj, pv, fracs, nSim);
+    vector<float> nEsp_base;
+    for(int i = 0; i < resultado_base.size(); i++) nEsp_base.push_back(resultado_base[i].nEsp);
+
+    string guardarEn = "Resultados/Univ/5bst/Rigidez/sc1_A27E38.dat";
+    cout << "Guardando resultados en: " << guardarEn << endl;
+    ofstream archivo2(guardarEn,ios::app);
+    for(unsigned int n = 0; n < nSimRandom; n++){
+        if(n % (nSimRandom < 10 ? 1:nSimRandom/10) == 0) barraProgreso(n, nSimRandom);
+        vector<RayoCosmico2> muestraRandom = agruparYTomarMuestra2(datosAuger);
+        // Bineo los eventos por sen2(th)
+        vector<vector<RayoCosmico2>> muestraRandom_bineada;
+        muestraRandom_bineada.resize(nBinsth+1);
+        vector<int> bins_sen2th = digitize(sen2ths, linspace(0.0, sin(ang_a_rad(60.0))*sin(ang_a_rad(60.0)), nBinsth+1));
+        for(int i = 0; i < muestraRandom.size(); i++){
+            int bin = bins_sen2th[i];
+            if(muestraRandom[i].Xmax == 0.0) bin = 0, bins_sen2th[i] = 0; // los eventos con Xmax == 0.0 (que son los que no tienen info de Xmax) van al bin 0
+            muestraRandom_bineada[bin].push_back(muestraRandom[i]);
+        }
+        // Ordeno por rigidez en cada bin
+        for(int bin = 1; bin <= nBinsth; bin++){
+            std::sort(muestraRandom_bineada[bin].begin(), muestraRandom_bineada[bin].end(), 
+                    [](const RayoCosmico2 &a, const RayoCosmico2 &b) {
+                        return a.E/a.Z > b.E/b.Z;
+                    });
+        }
+        int nRC = 0, nRC_xMax = 0; // total con info de Xmax
+        int evPorBin[nBinsth+1];
+        for(int i = 0; i <= nBinsth; i++){
+            evPorBin[i] = muestraRandom_bineada[i].size();
+            nRC += evPorBin[i];
+            if(i > 0) nRC_xMax += evPorBin[i];
+        }
+        int sacados = 0; //como la division en bins puede no ser entera, cuento cuantos eventos saque
+        //loop sobre porcentaje de livianos que voy a descartar
+        for(int p = 0; p < fracs.size(); p++){
+            // Saco fracs[p] eventos de cada bin (= a sacar fracs[p] del total)
+            for(int bin = 1; bin <= nBinsth; bin++){
+                for(int i = (p == 0? 0:std::round(fracs[p-1]*evPorBin[bin])); i < std::round(fracs[p]*evPorBin[bin]); i++){
+                    if(muestraRandom_bineada[bin].size() != 0) muestraRandom_bineada[bin].pop_back(), sacados++;
+                }
+            }
+            // todo esto no hace falta puedo calcular directamente los eventos en el bin de interes
+            int nRC_p = nRC - sacados;
+            int n_ = 0;
+            RayosCosmicos datosRC;
+            datosRC.n = nRC_p;
+            datosRC.E = new float[nRC_p];
+            datosRC.posTierra = new coordEc[nRC_p];
+            for(int bin = 0; bin <= nBinsth; bin++){
+                for(int i = 0; i < muestraRandom_bineada[bin].size(); i++){
+                    datosRC.E[n_] = muestraRandom_bineada[bin][i].E;
+                    datosRC.posTierra[n_] = muestraRandom_bineada[bin][i].posTierra;
+                    n_++;
+                }
+            }
+            int *nEvs = new int[EBINS*ANGBINS]();
+            separarEventos(obj, datosRC, nEvs);
+            int ebin_pv = pv.Eth - EBusq[0];
+            int angbin = angBin(pv.ang) - 1; // el -1 es porque el angulo es el limite superior del bin
+            int idx = ebin_pv*ANGBINS + angbin;
+            float nEsp = nEsp_base[p];
+            int nObs = nEvs[idx];
+            float pvalue;
+            if(nObs != 0) pvalue = binomialProbabilityGreaterThan(nRC_p, nObs, nEsp/nRC_p);
+            else pvalue = 1.0;
+            double postTrial = 0.0;
+            // if(penalizar){
+            //     float nEsp2[EBINS*ANGBINS];
+            //     for(int idx = 0; idx < EBINS*ANGBINS; idx++) nEsp2[idx] = 1.0*h_nEvSim[idx]/nSim;
+            //     postTrial = penalizacionAprox(nSim*100, pvalue, nEsp2, datosRC);
+            // }
+            archivo2 << 1.0*sacados/nRC_xMax << " " << pvalue << " " << nRC_p << " " << nObs << " " << nEsp << " " << postTrial << endl;
+            delete[] nEvs;
+        }
     }
     barraProgreso(nSimRandom, nSimRandom);
     archivo2.close();

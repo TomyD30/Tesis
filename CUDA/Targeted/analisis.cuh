@@ -7,9 +7,19 @@
 
 struct RayosCosmicos{ //! Usar estructura de arrays en vez de arrays de estructuras
     int n;
+    unsigned long* id;
     float *E;
     float *th; // en radianes
     coordEc *posTierra; // en radianes
+    float *Xmax;
+};
+struct RayoCosmico2{
+    unsigned long id;
+    coordEc posTierra;
+    float E;
+    float th;
+    float Xmax;
+    int Z;
 };
 
 struct pvalueData{
@@ -69,11 +79,17 @@ class Analisis{
 
         // Cuenta la cantidad de eventos por bin de energia
         void calcularnEvxE(int*, float*,int);
-        vector<resultAcum> porRigidezAcumulado(int nBinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim);
+        vector<resultAcum> porPseudoRigidezAcumulado(int nBinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim);
         vector<resultNoAcum> porRigidezNoAcumulado(int nBinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, const pvalueData &pv, const vector<vector<float>> &rangos, const vector<int> &nSim);
         void porRigidez(string nArchivoXmax, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth = 5);
         void porRigidezRandom(string nArchivoXmax, int nSimRandom, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth = 5);
         void porRigidezRandomNoAcumulado(string nArchivoXmax, int nSimRandom, const pvalueData &pv, const vector<vector<float>> &rangos, const vector<int> &nSim, int nBinsth = 5);
+        void porPseudoRigidezEscenario(string nArchivoXmax, unsigned int nSimRandom, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth = 5);
+        
+        
+        // Rigidez
+        vector<resultAcum> porPseudoRigidezAcumulado(int nBinsth, vector<vector<RayoCosmico2>> &datosRC_bin, const coordEc &obj, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim)
+        void porRigidezEscenario(string nArchivoXmax, unsigned int nSimRandom, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth = 5);
 };
 
 // Calcula un histograma nEvSim de eventos simulados siguiendo la distribucion de energias, teniendo en cuenta su angulo respecto a obj
