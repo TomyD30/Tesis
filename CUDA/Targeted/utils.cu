@@ -107,6 +107,23 @@ __host__ __device__ double binomialProbabilityGreaterThan(int n, int x, double p
 
     return sum;
 }
+__host__ __device__ float binomialProbabilityGreaterThan(int n, int x, float p){ //! INEFICIENTE // THRUST
+    // P(X = x) usando la fórmula directa
+    double prob = 1.0;
+    for (int i = 0; i < x; ++i){
+        prob *= 1.0*(n - i)/(i + 1)*p;
+    }
+    prob *= pow(1 - p, n - x);
+    
+    // Acumulamos P(X >= x)
+    double sum = prob;
+    for (int k = x; k < n; ++k) {
+        prob *= 1.0*(n - k)/(k + 1)*p/(1 - p);
+        sum += prob;
+    }
+
+    return static_cast<float>(sum);
+}
 
 std::vector<double> linspace(double start, double stop, int num) {
     std::vector<double> result;

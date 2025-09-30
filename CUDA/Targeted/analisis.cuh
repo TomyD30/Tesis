@@ -45,6 +45,7 @@ class Analisis{
     private:
         // Definicion de parametros especificos del analisis Targeted
         coordEc obj; // objeto de interes
+        string nombreObjeto;
 
         // GENERALES
         RayosCosmicos evsAuger; //informacion de los eventos observados en Auger 
@@ -58,7 +59,7 @@ class Analisis{
         float *d_angBusq, *d_EBusq;
 
     public:
-        Analisis(coordEc obj);
+        Analisis(coordEc obj, string nombreObjeto);
 
         //Lee los datos del archivo para E>=Emin asumiendo formato ra | dec | th | E y guarda en estructura de RayosCosmicos
         void cargarDatosAuger(string archivo, float Emin);
@@ -67,7 +68,7 @@ class Analisis{
         __host__ __device__ void separarEventos(coordEc obj, const RayosCosmicos &eventos, int *nEvxEyA);
 
         // Calcula p-value centrado en un objeto
-        void pvalueAprox(int nSim, bool penalizar = false, int nSimPost = 0);
+        void pvalueAprox(int nSim, bool penalizar = false, int nSimPost = 0, string guardarEn = "Resultados/targeted.txt");
         // Hace la penalizacion en el estudio targeted
         double penalizacionAprox(int nSim, float pvalue, const float *nEsp, const RayosCosmicos &datosRC);
 
@@ -81,18 +82,20 @@ class Analisis{
         void calcularnEvxE(int*, float*,int);
         vector<resultAcum> porPseudoRigidezAcumulado(int nBinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim);
         vector<resultNoAcum> porRigidezNoAcumulado(int nBinsth, vector<vector<RayoCosmico>> &datosRC_bin, const coordEc &obj, const pvalueData &pv, const vector<vector<float>> &rangos, const vector<int> &nSim);
-        void porRigidez(string nArchivoXmax, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth = 5);
-        void porRigidezRandom(string nArchivoXmax, int nSimRandom, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth = 5);
+        void porRigidez(string nArchivoXmax, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth, string guardarEn);
+        void porRigidezRandom(string nArchivoXmax, int nSimRandom, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth, string guardarEn);
         void porRigidezRandomNoAcumulado(string nArchivoXmax, int nSimRandom, const pvalueData &pv, const vector<vector<float>> &rangos, const vector<int> &nSim, int nBinsth = 5);
-        void porPseudoRigidezEscenario(string nArchivoXmax, unsigned int nSimRandom, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth = 5);
+        void porPseudoRigidezEscenario(string nArchivoXmax, unsigned int nSimRandom, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth, string guardarEn);
         
         // Rigidez
         vector<resultAcum> porRigidezAcumulado(int nBinsth, vector<vector<RayoCosmico2>> &datosRC_bin, const coordEc &obj, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim);
         void porRigidezEscenario(string nArchivoXmax, unsigned int nSimRandom, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth = 5);
 
         // Penalizaciones
-        void SCANrandom(string nArchivoXmax, int nSimRandom, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth);
+        void SCANrandom(string nArchivoXmax, int nSimRandom, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth, string guardarEn);
         void penDirArribIso(string nArchivoXmax, int nSimRandom, const vector<float> &fracs, const vector<int> &nSim, int nBinsth);
+
+        void histogramaRigidezRandom(string nArchivoXmax, int nSimRandom, const pvalueData &pv, const vector<float> &fracs, const vector<int> &nSim, int nBinsth, const vector<float> pvaluesHist, string guardarEn);
 };
 
 // Calcula un histograma nEvSim de eventos simulados siguiendo la distribucion de energias, teniendo en cuenta su angulo respecto a obj

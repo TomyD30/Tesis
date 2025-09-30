@@ -22,37 +22,42 @@ int main(int argc, char* argv[]){
     start = clock();
 
     // Coordenadas del objeto a estudiar
-    float alphaObj = ang_a_rad(201.4), deltaObj = ang_a_rad(-43.0); // Cen A
-    coordEc obj{alphaObj, deltaObj};
+    string nombreObjeto = "CenA";
+    float alphaObj = ang_a_rad(201.4), deltaObj = ang_a_rad(-43.0);
+    coordEc posObjeto{alphaObj, deltaObj};
 
-    Analisis analisis(obj);
-    
+    Analisis analisis(posObjeto, nombreObjeto);
+
     // Archivo de datos del Auger
-    // string nArchivoAuger = "../../Datos/datos2022_32EeV.dat";
+    // string nArchivoAuger = "../../Datos/sdphaseI_32EeV_new.dat";
+    // string guardarEn = "Resultados/sdphaseI_new/";
     // analisis.cargarDatosAuger(nArchivoAuger, 32.0);
-    // analisis.pvalueAprox(1000000, true, 100000000);
+    // analisis.pvalueAprox(1000000, false, 100000000, guardarEn);
+    // analisis.pvalue(1000000000);
     // Pre-trial vs Post-trial
-    // analisis.preVSpost();
+    // analisis.preVSpost();    
 
     // Pseudo-Rigidez
-    string archivoAugerXmax = "../../Datos/Univ/2022_38EeV_Xmax.dat";
+    // string archivoAugerXmax = "../../Datos/AixNet/2018_38EeV_Xmax.dat";
+    // string guardarEn = "Resultados/Univ/5bst/A27E38_5s.dat";
     // pvalueData pv = {2.1e-7, 38.0, 27.0};
 
     // vector<float> fracs = {0.0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0};
     // vector<int> nSim = {1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000};
-    // analisis.porRigidez(archivoAugerXmax, pv, fracs, nSim, 5);
+    // analisis.porRigidez(archivoAugerXmax, pv, fracs, nSim, 5, guardarEn);
 
     // Random
-    int nSimRandom = 1000000;
+    // int nSimRandom = 100000;
 
-    // // Acumulado
+    // Acumulado
     // // vector<float> fracs = {0.0};
     // // vector<int> nSim = {10000000};
-    vector<float> fracs = {0.0,0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9,1.0};
-    vector<int> nSim = {1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000,1000000,1000000};
-    // analisis.porRigidezRandom(archivoAugerXmax, nSimRandom, pv, fracs, nSim, 5);
-    // analisis.SCANrandom(archivoAugerXmax, nSimRandom, pv, fracs, nSim, 5);
-    analisis.penDirArribIso(archivoAugerXmax, nSimRandom, fracs, nSim, 5);
+    // vector<float> fracs = {0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9};
+    // vector<int> nSim = {1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000};
+    // analisis.porRigidezRandom(archivoAugerXmax, nSimRandom, pv, fracs, nSim, 5, guardarEn);
+    // string guardarEn = "Resultados/AixNet/5bst/A27E38_random.dat";
+    // analisis.SCANrandom(archivoAugerXmax, nSimRandom, pv, fracs, nSim, 5, guardarEn);
+    // analisis.penDirArribIso(archivoAugerXmax, nSimRandom, fracs, nSim, 5);
 
     // No acumulado
     // vector<vector<float>> rangos = {{0.0,0.2}, {0.2,0.4}, {0.4,0.6}, {0.6,0.8}, {0.8,1.0}};
@@ -60,16 +65,17 @@ int main(int argc, char* argv[]){
     // analisis.porRigidezRandomNoAcumulado(archivoAugerXmax, nSimRandom, pv, rangos, nSim, 5);
 
     // Estudio de escenarios
-    // int nSimRandom = 10000;
-    // pvalueData pv = {2.1e-7, 38.0, 27.0};
-    // string archivoXmax = "../../Datos/Escenarios/2022_38EeV_Xmax_CenA_scISO.txt";
+    int nSimRandom = 10000;
+    pvalueData pv = {2.1e-7, 38.0, 27.0};
+    string archivoXmax = "../../Datos/Escenarios/Univ/2022_38EeV_Xmax_CenA_scCF.dat";
+    string guardarEn = "Resultados/Univ/5bst/scCF_A27E38.dat";
 
-    // vector<float> fracs = {0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9};
-    // vector<int> nSim = {1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000,1000000};
-    // analisis.porPseudoRigidezEscenario(archivoXmax, nSimRandom, pv, fracs, nSim, 5);
+    vector<float> fracs = {0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9};
+    vector<int> nSim = {1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000, 1000000};
+    analisis.porPseudoRigidezEscenario(archivoXmax, nSimRandom, pv, fracs, nSim, 5, guardarEn);
     // vector<float> fracs = {0.0,1.0};
     // vector<int> nSim = {1000000, 1000000};
-    // analisis.porRigidezEscenario(archivoXmax, nSimRandom, pv, fracs, nSim, 5);
+    // analisis.porRigidezEscenario(archivoXmax, nSimRandom, pv, fracs, nSim, 5, guardarEn);
     
     end = clock();
     double time_taken = double(end - start) / double(CLOCKS_PER_SEC);

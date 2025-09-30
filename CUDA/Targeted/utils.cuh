@@ -55,6 +55,7 @@ __host__ __device__  void sumarCumulativo(int*,int,int);
 __host__ __device__  void sumarCumulativo(hist*,int,int);
 
 __host__ __device__  double binomialProbabilityGreaterThan(int n, int x, double p);
+__host__ __device__  float binomialProbabilityGreaterThan(int n, int x, float p);
 
 namespace kernels{ // Definiciones de kernels
     // Funciones para sumar acumulativamente un histograma (prox: definir como templates)
