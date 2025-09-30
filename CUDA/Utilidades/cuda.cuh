@@ -1,3 +1,4 @@
+#pragma once
 // Definiciones generales utiles de CUDA
 
 #define NUMTHREADS 256

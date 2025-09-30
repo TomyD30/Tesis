@@ -12,3 +12,10 @@ void barraProgreso(int i, int N){
     cout << "] " << int(progress * 100.0) << " %\r";
     cout.flush();
 }
+
+void crearCarpeta(string ruta) {
+    if (mkdir(ruta.c_str(), 0777) == -1) {
+        // Si la carpeta ya existe, no hacer nada
+        // Si hay otro error, puedes manejarlo aquí si lo deseas
+    }
+}

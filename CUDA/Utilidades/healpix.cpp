@@ -122,3 +122,9 @@ int ang2pix(coordEsf pos, const int nside){
         loc2pix(cos(pos.ang1),pos.ang2,sin(pos.ang1),true, nside) :
         loc2pix(cos(pos.ang1),pos.ang2,0.,false, nside);
 }
+
+coordEsf* obtenerPixeles(){
+    coordEsf *pixeles = new coordEsf[NPIX];
+    for(int i = 0; i < NPIX ; i++) pixeles[i] = pix2ang(i,NSIDE), pixeles[i].ang1 = M_PI/2 - pixeles[i].ang1; // Convierto a coordenadas celestes, despues si quiero eq o gal es por interpretacion
+    return pixeles;
+}

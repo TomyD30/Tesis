@@ -1,3 +1,5 @@
+#pragma once
+
 #include <iostream>
 #include <cmath>
 
@@ -6,9 +8,9 @@ using namespace std;
 #define M_PI 3.14159265358979323846
 
 struct coordEsf{
-    //esf: ang1=theta, ang2=phi | eq: ang1=dec, ang2=ra; | gal: ang1=b, ang2=l
-    //! creo que lo normal es al reves
+    //esf: ang1=phi, ang2=theta | eq: ang1=ra, ang2=dec; | gal: ang1=l, ang2=b
     double ang1, ang2;
+    // string sist; //indica el sistema de coordenadas
 };
 
 const double EQ_TO_GAL[3][3] = {

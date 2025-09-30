@@ -2,8 +2,8 @@
 
 coordEsf cambioDeCoordenadas(const coordEsf &pos, string coordI, string coordF){
     double ang1, ang2;
-    if(coordI == "G" and coordF == "eq"){
-        double b = pos.ang1, l = pos.ang2;
+    if(coordI == "gal" and coordF == "eq"){
+        double l = pos.ang1, b = pos.ang2;
 
         double x = cos(b) * cos(l);
         double y = cos(b) * sin(l);
@@ -15,11 +15,11 @@ coordEsf cambioDeCoordenadas(const coordEsf &pos, string coordI, string coordF){
 
         double ra = fmod(atan2(y_eq, x_eq) + 2*M_PI, M_PI);
         double dec = asin(z_eq);
-        
-        ang1 = dec, ang2 = ra;
+
+        ang1 = ra, ang2 = dec;
     }
-    else if(coordI == "eq" and coordF == "G"){
-        double dec = pos.ang1, ra = pos.ang2;
+    else if(coordI == "eq" and coordF == "gal"){
+        double ra = pos.ang1, dec = pos.ang2;
         double x = cos(dec) * cos(ra);
         double y = sin(ra) * cos(dec);
         double z = sin(dec);
@@ -32,7 +32,11 @@ coordEsf cambioDeCoordenadas(const coordEsf &pos, string coordI, string coordF){
         double l = fmod(atan2(y_gal, x_gal) + 2*M_PI, 2*M_PI);
         double b = asin(z_gal);
 
-        ang1 = b, ang2 = l;
+        ang1 = l, ang2 = b;
+    }
+    else{
+        cerr << "Error: Coordenadas no soportadas o mal especificadas." << endl;
+        return {0, 0}; // Retorna coordenadas nulas en caso de error
     }
     return {ang1, ang2};
 }
