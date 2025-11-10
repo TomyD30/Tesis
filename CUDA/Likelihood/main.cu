@@ -1,555 +1,4 @@
-#include <iostream>
-#include <fstream>
-#include <vector>
-#include <sstream>
-#include <algorithm>
-#include <cuda_runtime.h>
-#include <thrust/device_vector.h>
-#include <thrust/device_ptr.h>
-#include <thrust/transform_reduce.h>
-#include <thrust/extrema.h>
-#include <thrust/reduce.h>
-#include <thrust/iterator/counting_iterator.h>
-#include <thrust/iterator/discard_iterator.h>
-
-#include "../Utilidades/healpix.cuh"
-#include "../Utilidades/cuda.cuh"
-#include "../Utilidades/GenXmax/genXmax.hpp"
-#include "../Utilidades/funcsExtras.hpp"
-
-using namespace std;
-
-// Exposicion de Auger
-double latPA = -35.23*M_PI/180;
-double expoAuger(double dec, double theta_min, double theta_max){
-    double arg1 = (cos(theta_min)-sin(latPA)*sin(dec))/(cos(latPA)*cos(dec));
-    double arg2 = (cos(theta_max)-sin(latPA)*sin(dec))/(cos(latPA)*cos(dec));
-    double hm1 = acos(fmax(-1.0, fmin(1.0, arg1)));
-    double hm2 = acos(fmax(-1.0, fmin(1.0, arg2)));
-    return cos(latPA)*cos(dec)*(sin(hm2)- sin(hm1)) + (hm2-hm1)*sin(latPA)*sin(dec);
-}
-
-struct Mapa{
-    int npix;
-    coordEsf *pixeles;
-    double *valores;
-};
-
-Mapa obtenerMapa(int nside){
-    int npix = 12*nside*nside; // Número total de píxeles
-    coordEsf *pixeles = new coordEsf[npix];
-    for(int i = 0; i < npix ; i++) pixeles[i] = pix2ang(i), pixeles[i].ang2 = M_PI/2 - pixeles[i].ang2; // Convierto a coordenadas celestes, despues si quiero eq o gal es por interpretacion
-    double *valores = new double[npix]();
-    return {npix,pixeles,valores};
-}
-
-// Funciones de likelihood
-struct Objeto{
-    coordEsf pos;
-    double flujo_aten; //flujo atenuado
-};
-struct Objetos{
-    int n;
-    coordEsf *pos;
-    double *flujo_aten;
-};
-__host__ __device__ double sumar(double *vec, int n){
-    double suma = 0.0;
-    for(int i = 0; i < n; i++) suma += vec[i];
-    return suma;
-}
-__device__ float productoPunto(coordEsf p1, coordEsf p2){
-    return sin(p1.ang2)*sin(p2.ang2) + cos(p1.ang2)*cos(p2.ang2)*cos(p1.ang1 - p2.ang1);
-}
-
-__global__ void precalcularSenalObjetos(int ntheta, double limtheta1, double steptheta, int npix, coordEsf *pixeles, double *w, int nObj, coordEsf *obj_pos, double *obj_flujo_aten, double *s){
-    // Calculo la señal de los objetos
-    int pix = blockIdx.x * blockDim.x + threadIdx.x; // Índice del píxel
-    int idxTheta = blockIdx.y; 
-    if(idxTheta >= ntheta or pix >= npix) return; // Verificar límites
-    double theta = limtheta1 + idxTheta * steptheta; 
-    theta *= M_PI/180.0; // Convertir a radianes
-    for(int i = 0; i < nObj; i++) s[pix + npix*idxTheta] += w[pix]*obj_flujo_aten[i]*exp(productoPunto(pixeles[pix],obj_pos[i])/(2*(1-cos(theta))));
-}
-
-Objetos cargarModelo(string archivo, string coordA, string coordF, string unit){
-    vector<Objeto> objetos_aux;
-    ifstream datos(archivo);
-    if(!datos.is_open()){
-        cout << "No se pudo abrir el archivo del modelo: " << archivo << endl;
-        exit(1);
-    }
-    else{
-        cout << "Cargando modelo de objetos desde: " << archivo << endl;
-    }
-    string fuente;
-    double ra, dec, flujo_at;
-    coordEsf pos;
-    while(datos >> fuente >> ra >> dec >> flujo_at){
-        if(unit == "deg") ra *= M_PI/180.0, dec *= M_PI/180.0;
-        pos = {ra,dec};
-        if(coordA == "eq" and coordF == "gal") pos = cambioDeCoordenadas(pos,"eq","gal");
-        objetos_aux.push_back({pos,flujo_at});
-    }
-    int nObj = objetos_aux.size();
-    Objetos objetos;
-    objetos.n = nObj;
-    objetos.pos = new coordEsf[nObj];
-    objetos.flujo_aten = new double[nObj];
-    for(int i = 0; i < objetos.n; i++){
-        objetos.pos[i] = objetos_aux[i].pos;
-        objetos.flujo_aten[i] = objetos_aux[i].flujo_aten;
-    }
-    return objetos;
-}
-
-struct RayoCosmico{
-    unsigned long id;
-    coordEsf posTierra;
-    float E;
-    float th;
-    float Xmax;
-};
-struct RayosCosmicos{
-    int n;
-    unsigned long *id;
-    coordEsf *posTierra;
-    float *E;
-    float *th;
-    float *Xmax;
-};
-//coordA: coordenadas en el archivo; coordF: coordenadas de interes; unit: unidad de las coordenadas en el archivo
-RayosCosmicos cargarDatosAuger(string NarchivoAuger, float Emin, string coordA, string coordF, string unit, bool hor){
-    ifstream archivoAuger(NarchivoAuger);
-    if(!archivoAuger.is_open()){
-        cout << "No se pudo abrir el archivo del Auger: " << NarchivoAuger << endl;
-        exit(1);
-    }
-    unsigned long id = 1;
-    float ra, dec, th, E;
-    vector<RayoCosmico> aux;
-    int nAuger = 0;
-    while(archivoAuger >> ra >> dec >> th >> E){
-        if(E < Emin) continue;
-        if(!hor) if(unit == "deg") if(th > 60.0) continue;
-        nAuger++;
-        if(unit == "deg") ra *= M_PI/180.0, dec *= M_PI/180.0, th *= M_PI/180.0;
-        coordEsf pos = {ra,dec};
-        if(coordA == "eq" and coordF == "gal") pos = cambioDeCoordenadas(pos,"eq","gal");
-        aux.push_back({id, pos, E, th, 0.0});
-    }
-    archivoAuger.close();
-    RayosCosmicos evsAuger;
-    evsAuger.n = nAuger;
-    evsAuger.id = new unsigned long[nAuger];
-    evsAuger.E = new float[nAuger];
-    evsAuger.th = new float[nAuger];
-    evsAuger.posTierra = new coordEsf[nAuger];
-    for(int i = 0; i < nAuger; i++){
-        evsAuger.id[i] = aux[i].id;
-        evsAuger.E[i] = aux[i].E;
-        evsAuger.th[i] = aux[i].th;
-        evsAuger.posTierra[i] = aux[i].posTierra;
-    }
-    return evsAuger;
-}
-void cargarDatosAuger(string NarchivoAuger, float Emin, string coordA, string coordF, string unit, bool hor, vector<RayoCosmico> &evsAuger){
-    ifstream archivoAuger(NarchivoAuger);
-    if(!archivoAuger.is_open()){
-        cout << "No se pudo abrir el archivo del Auger: " << NarchivoAuger << endl;
-        exit(1);
-    }
-    else cout << "Cargando datos de Auger desde: " << NarchivoAuger << endl;
-    unsigned long id = 1;
-    float ra, dec, th, E;
-    while(archivoAuger >> ra >> dec >> th >> E){
-        if(E < Emin) continue;
-        if(!hor) if(unit == "deg") if(th > 60.0) continue;
-        if(unit == "deg") ra *= M_PI/180.0, dec *= M_PI/180.0, th *= M_PI/180.0;
-        coordEsf pos = {ra,dec};
-        if(coordA == "eq" and coordF == "gal") pos = cambioDeCoordenadas(pos,"eq","gal");
-        evsAuger.push_back({id, pos, E, th, 0.0});
-    }
-    archivoAuger.close();
-}
-void cargarDatosAugerConXmax(string NarchivoAuger, float Emin, string coordA, string coordF, string unit, bool hor,vector<RayoCosmico> &evsAuger, bool incluirXmax0 = true){
-    ifstream archivoAuger(NarchivoAuger);
-    if(!archivoAuger.is_open()){
-        cout << "No se pudo abrir el archivo del Auger: " << NarchivoAuger << endl;
-        exit(1);
-    }
-    else cout << "Cargando datos de Auger desde: " << NarchivoAuger << (incluirXmax0?" (incluyendo Xmax=0)":" (excluyendo Xmax=0)") << endl;
-    unsigned long id;
-    float ra, dec, th, E, Xmax;
-    while(archivoAuger >> id >> th >> ra >> dec >> E >> Xmax){
-        if(E < Emin) continue;
-        if(!hor) if(unit == "deg") if(th > 60.0) continue;
-        if(!incluirXmax0) if(Xmax == 0.0) continue;
-        if(unit == "deg") ra *= M_PI/180.0, dec *= M_PI/180.0, th *= M_PI/180.0;
-        coordEsf pos = {ra,dec};
-        if(coordA == "eq" and coordF == "gal") pos = cambioDeCoordenadas(pos,"eq","gal");
-        evsAuger.push_back({id, pos, E, th, Xmax});
-    }
-    archivoAuger.close();
-}
-RayosCosmicos cargarDatosAuger_porRigidez(string NarchivoAuger, float Rth, string coordA, string coordF, string unit, bool hor){
-    ifstream archivoAuger(NarchivoAuger);
-    if(!archivoAuger.is_open()){
-        cout << "No se pudo abrir el archivo del Auger: " << NarchivoAuger << endl;
-        exit(1);
-    }
-    unsigned long id = 1;
-    int Z;
-    float ra, dec, th, E;
-    vector<RayoCosmico> aux;
-    int nAuger = 0;
-    while(archivoAuger >> id >> ra >> dec >> E >> th >> Z){
-        if(E < Rth*Z) continue;
-        if(!hor) if(unit == "deg") if(th > 60.0) continue;
-        nAuger++;
-        if(unit == "deg") ra *= M_PI/180.0, dec *= M_PI/180.0, th *= M_PI/180.0;
-        coordEsf pos = {ra,dec};
-        if(coordA == "eq" and coordF == "gal") pos = cambioDeCoordenadas(pos,"eq","gal");
-        aux.push_back({id, pos, E, th});
-    }
-    archivoAuger.close();
-    RayosCosmicos evsAuger;
-    evsAuger.n = nAuger;
-    evsAuger.id = new unsigned long[nAuger];
-    evsAuger.E = new float[nAuger];
-    evsAuger.th = new float[nAuger];
-    evsAuger.posTierra = new coordEsf[nAuger];
-    for(int i = 0; i < nAuger; i++){
-        evsAuger.id[i] = aux[i].id;
-        evsAuger.E[i] = aux[i].E;
-        evsAuger.th[i] = aux[i].th;
-        evsAuger.posTierra[i] = aux[i].posTierra;
-    }
-    return evsAuger;
-}
-
-
-#include <map>
-#include <random>
-#include <set>
-
-RayosCosmicos agruparYTomarMuestra(RayosCosmicos &evsAuger) {
-    // Agrupar eventos por id
-    map<int, vector<int>> eventosPorId;
-    for (int i = 0; i < evsAuger.n; i++) {
-        eventosPorId[evsAuger.id[i]].push_back(i);
-    }
-
-    // Tomar una muestra aleatoria de un evento por id
-    set<int> indicesSeleccionados;
-    random_device rd;
-    mt19937 gen(rd());
-    for (auto it = eventosPorId.begin(); it != eventosPorId.end(); ++it) {
-        int id = it->first;
-        vector<int>& indices = it->second;
-        uniform_int_distribution<> dis(0, indices.size() - 1);
-        indicesSeleccionados.insert(indices[dis(gen)]);
-    }
-
-    // Crear la nueva estructura RayosCosmicos con la muestra seleccionada
-    int nMuestra = indicesSeleccionados.size();
-    RayosCosmicos muestra;
-    muestra.n = nMuestra;
-    muestra.id = new unsigned long[nMuestra];
-    muestra.posTierra = new coordEsf[nMuestra];
-    muestra.E = new float[nMuestra];
-
-    int idx = 0;
-    for (int i : indicesSeleccionados) {
-        muestra.id[idx] = evsAuger.id[i];
-        muestra.posTierra[idx] = evsAuger.posTierra[i];
-        muestra.E[idx] = evsAuger.E[i];
-        idx++;
-    }
-
-    return muestra;
-}
-float fracVert = 0.7728201; //fraccion de cascadas verticales (calculada con HEFD_ICRC2023_20EeV_Id_sId_Neigh_POS_UTC_Th_Ph_RA_Dec_l_b_E)
-float theta_minV = 0.0 , theta_maxV = 60.0/180.0 * M_PI; //angulo cenital minimo y maximo para cascadas verticales
-float theta_minI = 60.0/180.0 * M_PI , theta_maxI = 80.0/180.0 * M_PI; //angulo cenital minimo y maximo para cascadas inclinadas
-float declinacion(float theta, float phi){
-    float sen_delta = cos(theta) * sin(latPA) + sin(theta) * cos(latPA) * sin(phi);
-    if(sen_delta > 1) sen_delta = 1;
-    if(sen_delta < -1) sen_delta = -1;
-    return asin(sen_delta);
-}
-coordEsf angsIsotropicos(mt19937 &gen){
-    float theta, phi; // Angulos de incidencia terrestres respecto a la pos del observatorio: theta = angulo cenital, phi = azimut
-    float alpha , delta; // alpha= ascencion recta, delta= declinacion
-
-    uniform_real_distribution<float> dist(0.0, 1.0);
-    float r1 = dist(gen), r2 = dist(gen), r3 = dist(gen), r4 = dist(gen); // numeros aleatorios uniformes en [0,1]
-    phi = 2 * M_PI * r1; //u uniforme en [0, 2pi]
-    //eligo entre cascadas verticales o inclinadas
-    if(r3 < fracVert) theta = (sin(theta_maxV)*sin(theta_maxV)-sin(theta_minV)*sin(theta_minV))*r2 + sin(theta_minV)*sin(theta_minV);
-    else theta = (sin(theta_maxI)*sin(theta_maxI)-sin(theta_minI)*sin(theta_minI))*r2 + sin(theta_minI)*sin(theta_minI);
-    theta = asin(sqrt(theta));
-    delta = declinacion(theta, phi);
-    alpha = 2 * M_PI * r4; //dist uniforme en [0, 2pi]
-    coordEsf posTierra = {alpha, delta};
-    return posTierra;
-}
-
-struct idxPix{
-    int nPix;
-    idxPix(int nPix_): nPix(nPix_){}
-    __device__ int operator()(int idx){return idx/nPix;}
-};
-struct iteradorTS{
-    int nPixTot, nPixDatos;
-    int *pixeles;
-    int nThetas, nAlphas;
-    double limalpha1, stepalpha;
-    double *normas, *s_por_pix, *n_H0;
-    int *conteoEventos;
-    iteradorTS(int nPixTot_, int nPixDatos_, int *pixeles_, int nThetas_, int nAlphas_,
-                    double limalpha1_, double stepalpha_, double *normas_, double *s_por_pix_, double *n_H0_, int *conteoEventos_):
-        nPixTot(nPixTot_), nPixDatos(nPixDatos_), pixeles(pixeles_), nThetas(nThetas_), nAlphas(nAlphas_),
-        limalpha1(limalpha1_), stepalpha(stepalpha_), normas(normas_), s_por_pix(s_por_pix_), n_H0(n_H0_), conteoEventos(conteoEventos_) {}
-    __device__ double operator()(int idx){
-        int idxPix = idx%nPixDatos;
-        int idxTheta = (idx/nPixDatos)%nThetas;
-        int idxAlpha = (idx/(nPixDatos*nThetas))%nAlphas;
-        int pix = pixeles[idxPix];
-        double alpha = limalpha1 + idxAlpha * stepalpha;
-        double norma = normas[idxTheta];
-        double nH0 = n_H0[pix];
-        double s = s_por_pix[pix + idxTheta*nPixTot];
-        int k = conteoEventos[pix];
-        double ts;
-        if(nH0 == 0.0) ts = 0.0; //creo que esto no hace falta porque los pixeles que paso son todos exposicion != 0
-        else ts = 2.0*k*log(((1.0-alpha)*nH0 + alpha*s/norma)/nH0);
-        // if(::isnan(ts) or ::isinf(ts)){
-        //     printf("NaN o Inf en TS: k=%d, nH0=%f, s=%f, norma=%f, alpha=%f\n",k,nH0,s,norma,alpha);
-        //     assert(0);
-        // }
-        return ts;
-    }
-};
-
-struct resultTS{
-    double tsmax;
-    double thetamax;
-    double alphamax;
-};
-
-resultTS calcularTSmax(int npix, int npixDatos, int nThetas, int nAlphas, double limtheta1, double steptheta, double limalpha1, double stepalpha,
-                    double *normas_ptr, double *s_por_pix_ptr, double *n_H0_d, int *conteoEventos, int *pixelesDatos)
-{
-    thrust::device_vector<double> TSs(nThetas*nAlphas);
-    thrust::reduce_by_key(thrust::make_transform_iterator(thrust::make_counting_iterator(0), idxPix(npixDatos)),
-                        thrust::make_transform_iterator(thrust::make_counting_iterator(nThetas*nAlphas*npixDatos), idxPix(npixDatos)),
-                        thrust::make_transform_iterator(thrust::make_counting_iterator(0), iteradorTS(npix, npixDatos, pixelesDatos, nThetas, nAlphas, limalpha1, stepalpha, normas_ptr, s_por_pix_ptr, n_H0_d, conteoEventos)),
-                        thrust::make_discard_iterator(),
-                        TSs.begin());
-    auto max_iter = thrust::max_element(TSs.begin(), TSs.end());
-    int max_index = max_iter - TSs.begin(); // Índice del máximo en el bloque
-    double tsmax_b = *max_iter; // Valor del máximo en el bloque
-    double thetamax_b = limtheta1 + (max_index%nThetas)*steptheta; // Calcular theta correspondiente al máximo
-    double alphamax_b = limalpha1 + (max_index/nThetas)*stepalpha; // Calcular alpha correspondiente al máximo
-    return {tsmax_b, thetamax_b, alphamax_b};
-}
-
-void calcularTSs(int npix, int npixDatos, int nThetas, int nAlphas, double limtheta1, double steptheta, double limalpha1, double stepalpha,
-                    double *normas_ptr, double *s_por_pix_ptr, double *n_H0_d, int *conteoEventos, int *pixelesDatos, thrust::device_vector<double> &TSs)
-{
-    thrust::reduce_by_key(thrust::make_transform_iterator(thrust::make_counting_iterator(0), idxPix(npixDatos)),
-                        thrust::make_transform_iterator(thrust::make_counting_iterator(nThetas*nAlphas*npixDatos), idxPix(npixDatos)),
-                        thrust::make_transform_iterator(thrust::make_counting_iterator(0), iteradorTS(npix, npixDatos, pixelesDatos, nThetas, nAlphas, limalpha1, stepalpha, normas_ptr, s_por_pix_ptr, n_H0_d, conteoEventos)),
-                        thrust::make_discard_iterator(),
-                        TSs.begin());
-}
-
-void SCAN2DCompleto_v2(){
-    clock_t start, end;
-    start = clock();
-
-    // Exposicion
-    fstream archivoExpo("Resultados/expoAuger.dat", ios::in | ios::out);
-    Mapa exposicion = obtenerMapa(NSIDE);
-    int npix = exposicion.npix;
-    cout << "Número de píxeles: " << npix << endl;
-
-    if(!archivoExpo.is_open()){
-        cerr << "Archivo de exposicion no existe. Creando uno nuevo..." << endl;
-        vector<double> expoVert(npix);
-        vector<double> expoHor(npix);
-        double dec;
-        for(int i = 0; i < npix; i++){
-            coordEsf pixPos = exposicion.pixeles[i];
-            dec = cambioDeCoordenadas(pixPos,"gal","eq").ang2;
-            expoVert[i] = expoAuger(dec, theta_minV, theta_maxV);
-            expoHor[i] = expoAuger(dec, theta_minI, theta_maxI);
-        }
-        double expoVertTotal = sumar(expoVert.data(), npix);
-        double expoHorTotal = sumar(expoHor.data(), npix);
-        for(int i = 0; i < npix; i++) exposicion.valores[i] = expoVert[i]/expoVertTotal*fracVert + expoHor[i]/expoHorTotal*(1-fracVert);
-        for(int i = 0; i < npix; i++) archivoExpo << exposicion.valores[i] << endl;
-    }else{
-        cout << "Cargando exposicion desde archivo..." << endl;
-        for(int i = 0; i < npix; i++) archivoExpo >> exposicion.valores[i];
-    }
-    archivoExpo.close();
-
-    // Con la exposicion, precalculo la hipotesis nula
-    // Calculo de la hipotesis nula: distribucion isotropica del flujo de los RC
-    double* n_H0 = new double[npix]; //! esto me convendria hacerlo en device de una
-    double norm = sumar(exposicion.valores,npix);
-    for(int i = 0; i < npix; i++) n_H0[i] = exposicion.valores[i]/norm;
-
-    string modelo = "2MASS_HyperLEDA"; // 2MASS_HyperLEDA | Fermi3FHL_AGN | Lunardini_SBG | SwiftBAT105_AGN
-
-    string archivoModelo = "Modelos/" + modelo + "/HECF2023.dat";
-    cout << "Cargando modelo de objetos: " << archivoModelo << endl;
-    Objetos objetos = cargarModelo(archivoModelo, "eq", "gal", "deg");
-    // RayosCosmicos evsAuger = cargarDatosAuger_porRigidez("Datos/2022_38EeV_100He.dat", 20.0, "eq", "gal", "deg", true);
-    RayosCosmicos evsAuger = cargarDatosAuger("../../Datos/2022_38EeV.dat", 38.0, "eq", "gal", "deg", true);
-
-    // evsAuger = agruparYTomarMuestra(evsAuger);
-
-    int nAuger = evsAuger.n;
-    cout << "Eventos Auger: " << nAuger << endl;
-    int nObj = objetos.n;
-    cout << "Objetos en el modelo: " << nObj << endl;
-
-    // Paso a device
-    coordEsf *pixeles_d;
-    CUDA_CALL(cudaMalloc((void**)&pixeles_d, npix*sizeof(coordEsf)));
-    CUDA_CALL(cudaMemcpy(pixeles_d, exposicion.pixeles, npix*sizeof(coordEsf), cudaMemcpyHostToDevice));
-    double *exposicion_d;
-    cudaMalloc((void**)&exposicion_d, npix*sizeof(double));
-    cudaMemcpy(exposicion_d, exposicion.valores, npix*sizeof(double), cudaMemcpyHostToDevice);
-    delete[] exposicion.pixeles; 
-    delete[] exposicion.valores;
-    double *n_H0_d;
-    cudaMalloc((void**)&n_H0_d, npix*sizeof(double));
-    cudaMemcpy(n_H0_d, n_H0, npix*sizeof(double), cudaMemcpyHostToDevice);
-    delete[] n_H0;
-    coordEsf *obj_pos;
-    cudaMalloc((void**)&obj_pos, objetos.n*sizeof(coordEsf));
-    cudaMemcpy(obj_pos, objetos.pos, objetos.n*sizeof(coordEsf), cudaMemcpyHostToDevice);
-    delete[] objetos.pos;
-    double *obj_flujo_aten;
-    cudaMalloc((void**)&obj_flujo_aten, objetos.n*sizeof(double));
-    cudaMemcpy(obj_flujo_aten, objetos.flujo_aten, objetos.n*sizeof(double), cudaMemcpyHostToDevice);
-    delete[] objetos.flujo_aten;
-
-    double limtheta1 = 3.0, limtheta2 = 90.0, steptheta = 0.2;
-    double limalpha1 = 0.002, limalpha2 = 1.0, stepalpha = 0.002;
-    int nThetas = (int)((limtheta2 - limtheta1) / steptheta) + 1; // +1 para incluir el límite superior
-    int nAlphas = (int)((limalpha2 - limalpha1) / stepalpha) + 1; // +1 para incluir el límite superior
-    // int numElements = nThetas * nAlphas; // Número total de elementos en TSs
-    cout << "--- Scan 2D ---" << endl;
-    cout << "Theta: " << limtheta1 << " a " << limtheta2 << " grados, paso: " << steptheta << " grados (n = " << nThetas << ")" << endl; 
-    cout << "Alpha: " << limalpha1 << " a " << limalpha2 << ", paso: " << stepalpha << " (n = " << nAlphas << ")" << endl;
-    
-    // Calculo la señal de los objetos para todos los thetas y luego recorro alpha (no es facil mandar todo de una ya que ocupa mucha memoria)
-    // vector<double> TSs, thetas, alphas;
-    clock_t start_s, end_s;
-    // Sumo las señales de los objetos en cada pixel y theta
-    start_s = clock();
-    thrust::device_vector<double> s_por_pix(npix*nThetas, 0.0);
-    dim3 gridSize((npix + NUMTHREADS - 1) / NUMTHREADS, nThetas);
-    precalcularSenalObjetos<<<gridSize, NUMTHREADS>>>(nThetas, limtheta1, steptheta, npix, pixeles_d, exposicion_d, nObj, obj_pos, obj_flujo_aten, thrust::raw_pointer_cast(s_por_pix.data()));
-    CUDA_CALL(cudaDeviceSynchronize()); 
-    // Calculo la normalizacion de la señal
-    thrust::device_vector<double> normas(nThetas); // Vector para almacenar las normas de s
-    auto keys_aux = thrust::make_transform_iterator(thrust::make_counting_iterator(0), [=] __device__ (int idx) -> int {
-        return idx / npix;});
-    thrust::reduce_by_key(keys_aux, keys_aux + npix*nThetas, s_por_pix.begin(), thrust::make_discard_iterator(), normas.begin());
-    end_s = clock();
-    double tiempo_s = double(end_s - start_s) / CLOCKS_PER_SEC;
-    cout << "Tiempo en senal: " << tiempo_s << " segundos." << endl;
-
-    // thrust::host_vector<double> s_por_pix_h = s_por_pix;
-    // ofstream archivoSenal("Resultados/HECF2023/" + modelo + "_senal.txt");
-    // double thetaAGuardar = 15.0;
-    // int idxThetaAGuardar = (int)((thetaAGuardar - limtheta1) / steptheta);
-    // for(int i = npix*(idxThetaAGuardar-1); i < npix*idxThetaAGuardar; i++) archivoSenal << s_por_pix_h[i] << endl;
-    // archivoSenal.close();
-    // cout << "Señal con theta=" << thetaAGuardar << " guardada en Resultados/HECF2023/" + modelo + "_senal.txt" << endl;
-
-    double *normas_ptr = thrust::raw_pointer_cast(normas.data());
-    double *s_por_pix_ptr = thrust::raw_pointer_cast(s_por_pix.data());
-    int *conteoEventos = new int[npix]();
-    int npixDatos = 0; // Aca estoy viendo que se puede acortar bastante el uso de memoria si me quedo con los pixeles que tienen datos nomas
-    vector<int> pixelesDatos; // Vector para almacenar los pixeles con datos
-    for(int i = 0; i < evsAuger.n; i++){
-        coordEsf pos = evsAuger.posTierra[i]; // estas coordenadas estan en galacticas
-        int pix = ang2pix(pos, true);
-        conteoEventos[pix]++;
-        if(conteoEventos[pix] == 1){
-            npixDatos++;
-            pixelesDatos.push_back(pix);
-        }
-    }
-    int *conteoEventos_d;
-    cudaMalloc((void**)&conteoEventos_d, npix*sizeof(int));
-    cudaMemcpy(conteoEventos_d, conteoEventos, npix*sizeof(int), cudaMemcpyHostToDevice);
-    delete[] conteoEventos;
-    int *pixelesDatos_d;
-    cudaMalloc((void**)&pixelesDatos_d, npixDatos*sizeof(int));
-    cudaMemcpy(pixelesDatos_d, pixelesDatos.data(), npixDatos*sizeof(int), cudaMemcpyHostToDevice);
-    // Calculo la hipotesis n_H1 a testear
-            
-    // resultTS resultado = calcularTSmax(npix, npixDatos, nThetas, nAlphas, limtheta1, steptheta, limalpha1, stepalpha,
-    //                                     normas_ptr, s_por_pix_ptr, n_H0_d, conteoEventos_d, pixelesDatos_d);
-
-    thrust::device_vector<double> TSs(nThetas*nAlphas);
-    calcularTSs(npix, npixDatos, nThetas, nAlphas, limtheta1, steptheta, limalpha1, stepalpha,
-                                        normas_ptr, s_por_pix_ptr, n_H0_d, conteoEventos_d, pixelesDatos_d, TSs);
-    auto max_iter = thrust::max_element(TSs.begin(),TSs.end());
-    int max_index = max_iter - TSs.begin(); // Índice del máximo en el bloque
-    double tsmax = *max_iter; // Valor del máximo en el bloque
-    double thetamax = limtheta1 + (max_index%nThetas)*steptheta; // Calcular theta correspondiente al máximo
-    double alphamax = limalpha1 + (max_index/nThetas)*stepalpha; // Calcular alpha correspondiente al máximo
-    resultTS resultado = {tsmax, thetamax, alphamax};
-    // Guardo los ts, thetas y alpha para crear un mapa
-    ofstream salida("Resultados/HECF2023/" + modelo + "_mapaTSs.txt");
-    thrust::host_vector<double> TSs_h = TSs;
-    salida << "theta alpha TS" << endl;
-    for(int i = 0; i < nThetas; i++){
-        double theta = limtheta1 + i*steptheta;
-        for(int j = 0; j < nAlphas; j++){
-            double alpha = limalpha1 + j*stepalpha;
-            salida << theta << " " << alpha << " " << TSs_h[j*nThetas + i] << endl;
-        }
-    }
-    salida.close();
-
-    cudaFree(conteoEventos_d);
-    cudaFree(pixelesDatos_d);
-
-    string guardarEn = "Resultados/HECF2023/" + modelo + ".txt";
-    ofstream archivoTSs(guardarEn);
-    archivoTSs << "theta alpha TS" << endl;
-    archivoTSs << resultado.thetamax << " " << resultado.alphamax << " " << resultado.tsmax << endl;
-    cout << "Theta máximo: " << resultado.thetamax << " grados" << endl;
-    cout << "Alpha máximo: " << resultado.alphamax << endl;
-    cout << "Máximo TS encontrado: " << resultado.tsmax << endl;
-    archivoTSs.close();
-    cout << "Resultados guardados en " << guardarEn << endl;
-
-    // cout << "Máximo TS encontrado: " << tsmax << endl;
-    // cout << "Theta máximo: " << thetamax << " grados" << endl;    
-    // cout << "Alpha máximo: " << alphamax << endl;
-
-    // // Copio el mapa en un archivo
-    // ofstream salida("Resultados/mapaTSs.txt");
-    // salida << "theta alpha TS" << endl;
-    // for(size_t i = 0; i < TSs.size(); i++){
-    //     salida << thetas[i] << " " << alphas[i] << " " << TSs[i] << endl;
-    // }
-
-    end = clock();
-    double tiempo = double(end - start) / CLOCKS_PER_SEC;
-    cout << "Tiempo de ejecucion: " << tiempo << " segundos." << endl;
-}
+#include "likelihood.cuh"
 
 // int main(){
 //     SCAN2DCompleto_v2();
@@ -1356,9 +805,9 @@ void porPseudoRigidez(){
     clock_t start, end;
     start = clock();
 
-    string modelo = "SwiftBAT105_AGN"; // 2mass_hyperleda | fermi_lat_agn | sbg | swift_bat_agn
+    string modelo = "SwiftBAT105_AGN"; // 2mass_hyperleda | Fermi3FHL_AGN | sbg | SwiftBAT105_AGN
 
-    string escenario = "sc2";
+    string escenario = "sc1";
 
     //Cargo las abundancias para la parte ISO
     Abundancias abundanciasISO;
@@ -1371,7 +820,7 @@ void porPseudoRigidez(){
     cargarAbundancias("Escenarios/Abundancias/CenA/" + escenario + ".dat", abundanciasCatalogo);
 
     // Precargo posiciones del modelo
-    string archivoModelo = "Modelos/" + modelo + "/swift_bat_agn";
+    string archivoModelo = "Catalogos/" + modelo + ".dat";
     cout << "Cargando modelo de objetos: " << archivoModelo << endl;
     Objetos objetos = cargarModelo(archivoModelo, "eq", "gal", "deg");
 
@@ -1380,13 +829,13 @@ void porPseudoRigidez(){
 
     discrete_distribution<> objs_dist(objetos.flujo_aten, objetos.flujo_aten + objetos.n);
 
-    int X = 2; // 1: Univ | 2: AixNet | 3: FD | 0: ningun modelo (solo Gumbel)
+    int X = 0; // 1: Univ | 2: AixNet | 3: FD | 0: ningun modelo (solo Gumbel)
     string subCarpeta;
-    if(X == 0) subCarpeta = "";
+    if(X == 0) subCarpeta = "Gumbel/";
     if(X == 1) subCarpeta = "Univ/";
     if(X == 2) subCarpeta = "AixNet/";
 
-    string carpetaResultados = "Resultados/porPseudoRigidez/" + subCarpeta;
+    string carpetaResultados = "Resultados/"+ modelo + "/tests3/" + subCarpeta;
     crearCarpeta(carpetaResultados);
     cout << "Guardando resultados en " << carpetaResultados << endl;
 
@@ -1397,13 +846,13 @@ void porPseudoRigidez(){
     if(X == 3) cargarDatosAugerConXmax("../../Datos/FD/2022_38EeV_Xmax.dat", 38.0, "eq", "gal", "deg", true, evsAuger);
 
     int nAuger = evsAuger.size();
-    float alpha = 0.03; //fije esta fraccion para que el numero de eventos en 27 grados alredor de CenA sea la misma que en los datos
+    float alpha = 0.06; //fije esta fraccion para que el numero de eventos en 27 grados alredor de CenA sea la misma que en los datos
     int nCatalogo= (int)(nAuger*alpha);
     int nIso = nAuger - nCatalogo;
     cout << "nCatalogo: " << nCatalogo << ", nIso: " << nIso << endl;
 
     // genero las muestras
-    int nMuestras = 200;
+    int nMuestras = 1000;
     cout << "Generando " << nMuestras << " muestras..." << endl;
 
     //Pregenero Xmaxs
@@ -1413,12 +862,23 @@ void porPseudoRigidez(){
     int MODEL = 0; // {"eposlhc","qgsjetII04","sibyll2.3c", "sibyll2.3d"}
     vector<pair<int,int>> elem_posibles = {{1, 1}, {2, 4}, {7, 14}, {14, 28}, {26, 56}}; // (Z, A)
     set<float> energiasUnicas;
-    int nAugerXmax = 0;
+    int nAugerConXmax = 0, nVertConXmax = 0, nHorConXmax = 0;
+    int nAugerSinXmax = 0, nVertSinXmax = 0, nHorSinXmax = 0;
     for(const auto& ev : evsAuger){
-        if(X != 0 && ev.Xmax == 0.0) continue; //si no estoy generando Solo Gumbel y no tiene info de Xmax no la uso
+        if(X != 0 && ev.Xmax == 0.0){
+            nAugerSinXmax++;
+            if(ev.th <= ang_a_rad(60.0)) nVertSinXmax++;
+            else nHorSinXmax++;
+            continue; //si no estoy generando Solo Gumbel y no tiene info de Xmax no la uso
+        }
         energiasUnicas.insert(ev.E);
-        nAugerXmax++;
+        nAugerConXmax++;
+        if(ev.th <= ang_a_rad(60.0)) nVertConXmax++;
+        else nHorConXmax++;
     }
+    cout << "Eventos con Xmax: " << nAugerConXmax << " (Vert: " << nVertConXmax << ", Hor: " << nHorConXmax << ")" << endl;
+    cout << "Eventos sin Xmax: " << nAugerSinXmax << " (Vert: " << nVertSinXmax << ", Hor: " << nHorSinXmax << ")" << endl;
+
     int nXmaxs = min(nAuger*nMuestras, 1000); //limito la cantidad de Xmaxs pregenerados para no usar tanta memoria
     map<pair<float,int>, double*> Xmaxs; // clave: (E,Z), valor: Xmax19
     for(auto E : energiasUnicas){
@@ -1448,12 +908,15 @@ void porPseudoRigidez(){
         vector<RCDet2> &muestra = muestras[n];
         pair<float,int> key;
         int idx_Xmax;
+        float fVert;
         for (int i = 0; i < nIso; ++i){
             RCDet2 rc;
             rc.E = evsAuger[i].E;
             rc.Z = calcularZ(rc.E, abundanciasISO, gen);
-            if(X != 0 and evsAuger[i].Xmax == 0.0) rc.Xmax = 0.0; //si no estoy generando Solo Gumbel y no tiene info de Xmax lo dejo sin info
-            else{
+            if(X != 0 and evsAuger[i].Xmax == 0.0){
+                rc.Xmax = 0.0; //si no estoy generando Solo Gumbel y no tiene info de Xmax lo dejo sin info
+                fVert = 1.0*nVertSinXmax/nAugerSinXmax;
+            }else{
                 key = {rc.E,rc.Z};
                 // if(Xmaxs.find(key) == Xmaxs.end()) {
                 //     cerr << "Error: No se encontró Xmax para E=" << E << ", Z=" << Z << endl;
@@ -1461,8 +924,9 @@ void porPseudoRigidez(){
                 // }
                 idx_Xmax = rand01(gen)*nXmaxs;
                 rc.Xmax = Xmaxs[key][idx_Xmax];
+                fVert = 1.0*nVertConXmax/nAugerConXmax;
             }
-            rc.posTierra = cambioDeCoordenadas(angsIsotropicos(gen),"eq","gal");
+            rc.posTierra = cambioDeCoordenadas(angsIsotropicos(gen, fVert),"eq","gal");
             eventosPorPixel[ang2pix(rc.posTierra, true)]++;
             rc.fuente = "iso";
             muestra[i] = rc;
@@ -1485,7 +949,7 @@ void porPseudoRigidez(){
             // conteoPorObjeto[idx_obj]++;
             coordEsf posObj = objetos.pos[2]; // en galacticas
             rc.posTierra = posObj;
-            interaccionInterGalactica(rc, gen, 6.0);
+            interaccionInterGalactica(rc, gen, 7.0); //4.5
             eventosPorPixel[ang2pix(rc.posTierra, true)]++;
             //chequeo que no se salga de rango
             // if(pos.ang2 > M_PI/2) pos.ang2 = M_PI - pos.ang2;
@@ -1502,7 +966,7 @@ void porPseudoRigidez(){
         return pseudoRigidez(a.E, Xmax_a_Xmax19(a.E,a.Xmax)) > pseudoRigidez(b.E, Xmax_a_Xmax19(b.E,b.Xmax)); //ordeno por pseudo-rigidez
         });
         if(n == 0){
-            ofstream archivoMuestra("Resultados/muestra_" + escenario + ".dat");
+            ofstream archivoMuestra(carpetaResultados + "muestra_" + escenario + ".dat");
             for(const auto &rc : muestra){
                 archivoMuestra << rc.E << " " << rc.Z << " " << rc.Xmax << " " << rc.posTierra.ang1 << " " << rc.posTierra.ang2 << " " << rc.fuente << endl;
             }
@@ -1544,52 +1008,16 @@ void porPseudoRigidez(){
     for(int n = 0; n < nMuestras; n++) conteoDesv += (conteo[n]-conteoProm)*(conteo[n]-conteoProm);
     conteoDesv = sqrt(conteoDesv/nMuestras);
     cout << "Conteo promedio alrededor de Cen A en 27 grados: " << conteoProm << " +/- " << conteoDesv << endl;
+    // return;
 
-    fstream archivoExpo("Resultados/expoAuger.dat", ios::in | ios::out);
-    Mapa exposicion = obtenerMapa(NSIDE);
-    int npix = exposicion.npix;
-    cout << "Número de píxeles: " << npix << endl;
-
-    if(!archivoExpo.is_open()){
-        cerr << "Archivo de exposicion no existe. Creando uno nuevo..." << endl;
-        vector<double> expoVert(npix);
-        vector<double> expoHor(npix);
-        double dec;
-        for(int i = 0; i < npix; i++){
-            coordEsf pixPos = exposicion.pixeles[i];
-            dec = cambioDeCoordenadas(pixPos,"gal","eq").ang2;
-            expoVert[i] = expoAuger(dec, theta_minV, theta_maxV);
-            expoHor[i] = expoAuger(dec, theta_minI, theta_maxI);
-        }
-        double expoVertTotal = sumar(expoVert.data(), npix);
-        double expoHorTotal = sumar(expoHor.data(), npix);
-        for(int i = 0; i < npix; i++) exposicion.valores[i] = expoVert[i]/expoVertTotal*fracVert + expoHor[i]/expoHorTotal*(1.0-fracVert);
-        for(int i = 0; i < npix; i++) archivoExpo << exposicion.valores[i] << endl;
-    }else{
-        cout << "Cargando exposicion desde archivo..." << endl;
-        for(int i = 0; i < npix; i++) archivoExpo >> exposicion.valores[i];
-    }
-    archivoExpo.close();
-
-    // Con la exposicion, precalculo la hipotesis nula
-    // Calculo de la hipotesis nula: distribucion isotropica del flujo de los RC
-    double* n_H0 = new double[npix]; //! esto me convendria hacerlo en device de una
-    double norm = sumar(exposicion.valores,npix);
-    for(int i = 0; i < npix; i++) n_H0[i] = exposicion.valores[i]/norm;
+    vector<coordEsf> pixeles(NPIX);
+    for(int i = 0; i < NPIX ; i++) pixeles[i] = pix2ang(i), pixeles[i].ang2 = M_PI/2 - pixeles[i].ang2;
+    cout << "Número de píxeles: " << NPIX << endl;
 
     // Paso a device
     coordEsf *pixeles_d;
-    CUDA_CALL(cudaMalloc((void**)&pixeles_d, npix*sizeof(coordEsf)));
-    CUDA_CALL(cudaMemcpy(pixeles_d, exposicion.pixeles, npix*sizeof(coordEsf), cudaMemcpyHostToDevice));
-    double *exposicion_d;
-    cudaMalloc((void**)&exposicion_d, npix*sizeof(double));
-    cudaMemcpy(exposicion_d, exposicion.valores, npix*sizeof(double), cudaMemcpyHostToDevice);
-    delete[] exposicion.pixeles; 
-    delete[] exposicion.valores;
-    double *n_H0_d;
-    cudaMalloc((void**)&n_H0_d, npix*sizeof(double));
-    cudaMemcpy(n_H0_d, n_H0, npix*sizeof(double), cudaMemcpyHostToDevice);
-    delete[] n_H0;
+    CUDA_CALL(cudaMalloc((void**)&pixeles_d, NPIX*sizeof(coordEsf)));
+    CUDA_CALL(cudaMemcpy(pixeles_d, pixeles.data(), NPIX*sizeof(coordEsf), cudaMemcpyHostToDevice));
     coordEsf *obj_pos;
     cudaMalloc((void**)&obj_pos, objetos.n*sizeof(coordEsf));
     cudaMemcpy(obj_pos, objetos.pos, objetos.n*sizeof(coordEsf), cudaMemcpyHostToDevice);
@@ -1605,9 +1033,9 @@ void porPseudoRigidez(){
     cout << "Alpha: " << limalpha1 << " a " << limalpha2 << ", paso: " << stepalpha << " (n = " << nAlphas << ")" << endl;
 
     // Declaraciones previas
-    vector<int> conteoEventos(npix);
+    vector<int> conteoEventos(NPIX);
     int *conteoEventos_d;
-    cudaMalloc((void**)&conteoEventos_d, npix*sizeof(int));
+    cudaMalloc((void**)&conteoEventos_d, NPIX*sizeof(int));
     int *pixelesDatos_d;
     CUDA_CALL(cudaMalloc((void**)&pixelesDatos_d, nAuger*sizeof(int)));
     vector<int> pixelesDatos;
@@ -1618,56 +1046,107 @@ void porPseudoRigidez(){
 
     vector<float> percentiles = {0.0, 30.0, 60.0, 90.0};
     vector<string> archivosPorRigidez = {
-        "Modelos/" + modelo + "/HECF2023.dat",
-        "Modelos/" + modelo + "/porRigidez/" + subCarpeta + "HECF2023_30.00R.dat",
-        "Modelos/" + modelo + "/porRigidez/" + subCarpeta + "HECF2023_60.00R.dat",
-        "Modelos/" + modelo + "/porRigidez/" + subCarpeta + "HECF2023_90.00R.dat"
+        "Catalogos Atenuados/" + modelo + "/38.0EeV/HECF2023.dat",
+        "Catalogos Atenuados/" + modelo + "/38.0EeV/HECF2023_30.00R.dat",
+        "Catalogos Atenuados/" + modelo + "/38.0EeV/HECF2023_60.00R.dat",
+        "Catalogos Atenuados/" + modelo + "/38.0EeV/HECF2023_90.00R.dat"
     };
+    // vector<float> percentiles = {0.0};
+    // vector<string> archivosPorRigidez = {
+    //     "Catalogos Atenuados/" + modelo + "/38.0EeV/HECF2023.dat"
+    // };
 
-    double *obj_flujo_aten;
-    cudaMalloc((void**)&obj_flujo_aten, nObj*sizeof(double));
-    thrust::device_vector<double> s_por_pix(npix*nThetas);
+    thrust::device_vector<double> s_por_pix(NPIX*nThetas);
     thrust::device_vector<double> normas(nThetas); // Vector para almacenar las normas de s
     double *normas_ptr = thrust::raw_pointer_cast(normas.data());
     double *s_por_pix_ptr = thrust::raw_pointer_cast(s_por_pix.data());
-    // vector<thrust::device_vector<double>> s_por_pix_por_perc;
-    // vector<thrust::device_vector<double>> normas_por_perc;
+
+    //precalculo la exposicion y la atenuacion para los eventos sin info
+    vector<double> exposicionSinXmax(NPIX);
+    coordEsf pixPos;
+    double dec;
+    vector<double> expoVert(NPIX);
+    vector<double> expoHor(NPIX);
+    for(int pix = 0; pix < NPIX; pix++){
+        pixPos = pixeles[pix];
+        dec = cambioDeCoordenadas(pixPos,"gal","eq").ang2;
+        expoVert[pix] = expoAuger(dec, theta_minV, theta_maxV);
+        expoHor[pix] = expoAuger(dec, theta_minI, theta_maxI);
+    }
+    double expoVertTotal = sumar(expoVert.data(), NPIX);
+    double expoHorTotal = sumar(expoHor.data(), NPIX);
+    for(int pix = 0; pix < NPIX; pix++) exposicionSinXmax[pix] = expoVert[pix]/expoVertTotal*nVertSinXmax + expoHor[pix]/expoHorTotal*nHorSinXmax;
+    double *expoSinXmax;
+    CUDA_CALL(cudaMalloc((void**)&expoSinXmax, NPIX*sizeof(double)));
+    CUDA_CALL(cudaMemcpy(expoSinXmax, exposicionSinXmax.data(), NPIX*sizeof(double), cudaMemcpyHostToDevice));
+
+    vector<double> atenuacionSinXmax(nObj);
+    actualizarFlujos(objetos, "Catalogos Atenuados/" + modelo + "/38.0EeV/HECF2023.dat");
+    for(int i = 0; i < nObj; i++) atenuacionSinXmax[i] = objetos.flujo_aten[i];
+    double *flujoSinXmax;
+    CUDA_CALL(cudaMalloc((void**)&flujoSinXmax, nObj*sizeof(double)));
+    CUDA_CALL(cudaMemcpy(flujoSinXmax, atenuacionSinXmax.data(), nObj*sizeof(double), cudaMemcpyHostToDevice));
+    atenuacionSinXmax.clear();
+
+    vector<double> exposicionConXmax(NPIX);
+    double *expoConXmax;
+    CUDA_CALL(cudaMalloc((void**)&expoConXmax, NPIX*sizeof(double)));
+    vector<double> atenuacionConXmax(nObj);
+    double *flujoConXmax;
+    CUDA_CALL(cudaMalloc((void**)&flujoConXmax, nObj*sizeof(double)));
+
+    //hipotesis nula
+    double *n_H0 = new double[NPIX];
+    double normaH0;
+    double *n_H0_d;
+    CUDA_CALL(cudaMalloc((void**)&n_H0_d, NPIX*sizeof(double)));
+
+    float fDesc;
     for(int p = 0; p < percentiles.size(); p++){
         cout << "Calculando para percentil " << percentiles[p] << " de la rigidez..." << endl;
-        //Cargo el modelo correspondiente al percentil
-        Objetos objetos2 = cargarModelo(archivosPorRigidez[p], "eq", "gal", "deg"); //podria aprovechar aca y solo cambiar el flujo y no cargar todo de nuevo
+        fDesc = percentiles[p]/100.0;
+        int nEv = (nAuger-nAugerConXmax) + nAugerConXmax*(1.0-fDesc); //descarto solo los eventos con info de Xmax
 
-        cudaMemcpy(obj_flujo_aten, objetos2.flujo_aten, objetos2.n*sizeof(double), cudaMemcpyHostToDevice);
-        delete[] objetos2.flujo_aten;
-        delete[] objetos2.pos; //aca va a ser mejor crear una funcion que solo actualice los pesos directamente
+        // exposicion y atenuacion para las cosas con info
+        for(int pix = 0; pix < NPIX; pix++) exposicionConXmax[pix] = (1.0-fDesc)*(expoVert[pix]/expoVertTotal*nVertConXmax + expoHor[pix]/expoHorTotal*nHorConXmax);
+        cudaMemcpy(expoConXmax, exposicionConXmax.data(), NPIX*sizeof(double), cudaMemcpyHostToDevice);
+
+        actualizarFlujos(objetos, archivosPorRigidez[p]);
+        for(int i = 0; i < nObj; i++) atenuacionConXmax[i] = objetos.flujo_aten[i];
+        cudaMemcpy(flujoConXmax, atenuacionConXmax.data(), nObj*sizeof(double), cudaMemcpyHostToDevice);
+
+        for(int i = 0; i < NPIX; i++) n_H0[i] = exposicionSinXmax[i] + exposicionConXmax[i];
+        normaH0 = sumar(n_H0, NPIX);
+        for(int i = 0; i < NPIX; i++) n_H0[i] /= normaH0;
+        cudaMemcpy(n_H0_d, n_H0, NPIX*sizeof(double), cudaMemcpyHostToDevice);
+        // ofstream archivoNH0(carpetaResultados + to_string(percentiles[p]) + "pR_" + modelo + "_nH0.txt");
+        // for(int i = 0; i < NPIX; i++) archivoNH0 << n_H0[i] << endl;
+        // archivoNH0.close();
+
         clock_t start_s, end_s;
         // Sumo las señales de los objetos en cada pixel y theta
         start_s = clock();
         thrust::fill(s_por_pix.begin(), s_por_pix.end(), 0.0);
-        dim3 gridSize((npix + NUMTHREADS - 1) / NUMTHREADS, nThetas);
-        precalcularSenalObjetos<<<gridSize, NUMTHREADS>>>(nThetas, limtheta1, steptheta, npix, pixeles_d, exposicion_d, nObj, obj_pos, obj_flujo_aten, s_por_pix_ptr);
+        dim3 gridSize((NPIX + NUMTHREADS - 1) / NUMTHREADS, nThetas);
+        precalcularSenalObjetos2<<<gridSize, NUMTHREADS>>>(nThetas, limtheta1, steptheta, NPIX, pixeles_d, expoSinXmax, expoConXmax,
+                                                            nObj, obj_pos, flujoSinXmax, flujoConXmax, s_por_pix_ptr);
         CUDA_CALL(cudaDeviceSynchronize()); 
         // Calculo la normalizacion de la señal
         auto keys_aux = thrust::make_transform_iterator(thrust::make_counting_iterator(0), [=] __device__ (int idx) -> int {
-            return idx / npix;});
-        thrust::reduce_by_key(keys_aux, keys_aux + npix*nThetas, s_por_pix.begin(), thrust::make_discard_iterator(), normas.begin());
+            return idx / NPIX;});
+        thrust::reduce_by_key(keys_aux, keys_aux + NPIX*nThetas, s_por_pix.begin(), thrust::make_discard_iterator(), normas.begin());
         end_s = clock();
         double tiempo_s = double(end_s - start_s) / CLOCKS_PER_SEC;
         cout << "Tiempo en senal: " << tiempo_s << " segundos." << endl;
-        // s_por_pix_por_perc.push_back(s_por_pix);
-        // normas_por_perc.push_back(normas);
-
         // thrust::host_vector<double> s_por_pix_h = s_por_pix;
-        // ofstream archivoSenal("Resultados/porRigidez/" + to_string(percentiles[p]) + "R_test2_" + modelo + "_senal.txt");
+        // ofstream archivoSenal(carpetaResultados + to_string(percentiles[p]) + "pR_" + modelo + "_senal.txt");
         // double thetaAGuardar = 15.0;
         // int idxThetaAGuardar = (int)((thetaAGuardar - limtheta1) / steptheta);
-        // for(int i = npix*(idxThetaAGuardar-1); i < npix*idxThetaAGuardar; i++) archivoSenal << s_por_pix_h[i] << endl;
+        // for(int i = NPIX*(idxThetaAGuardar-1); i < NPIX*idxThetaAGuardar; i++) archivoSenal << s_por_pix_h[i] << endl;
         // archivoSenal.close();
-        // cout << "Señal con theta=" << thetaAGuardar << " guardada en " << to_string(percentiles[p]) + "R_test2_" + modelo + "_senal.txt" << endl;
 
         thrust::fill(TSs_promedio.begin(), TSs_promedio.end(), 0.0); // reinicio el promedio
-        ofstream resultadosMuestras(carpetaResultados + to_string(percentiles[p]) + "R_" + escenario + "_CenA.dat", ios::app);
-        int nEv = (nAuger-nAugerXmax) + nAugerXmax*(1-percentiles[p]/100.0); //descarto solo los eventos con info de Xmax
+        ofstream resultadosMuestras(carpetaResultados + to_string(percentiles[p]) + "R_" + escenario + "_CenA.dat"); // ios::app
         cout << "Usando los primeros " << nEv << " eventos de cada muestra." << endl;
         for(int n = 0; n < nMuestras; n++){
             // gen.seed(seedInicial | n); // otra forma de asegurarse la misma muestra
@@ -1676,7 +1155,7 @@ void porPseudoRigidez(){
                 cout << "Tiempo hasta ahora: " << double(clock() - start) / CLOCKS_PER_SEC << " segundos." << endl;
             }
             vector<RCDet2> &muestra = muestras[n];
-            // resultTS resultado = calcularTS(muestra, npix, nThetas, nAlphas, limtheta1, steptheta, limalpha1, stepalpha, normas_ptr, s_por_pix_ptr, n_H0_d);
+            // resultTS resultado = calcularTS(muestra, NPIX, nThetas, nAlphas, limtheta1, steptheta, limalpha1, stepalpha, normas_ptr, s_por_pix_ptr, n_H0_d);
             npixDatos = 0; // Aca estoy viendo que se puede acortar bastante el uso de memoria si me quedo con los pixeles que tienen datos nomas
             fill(conteoEventos.begin(), conteoEventos.end(), 0);
             pixelesDatos.clear();
@@ -1689,11 +1168,11 @@ void porPseudoRigidez(){
                     pixelesDatos.push_back(pix);
                 }
             }
-            cudaMemcpy(conteoEventos_d, conteoEventos.data(), npix*sizeof(int), cudaMemcpyHostToDevice);
+            cudaMemcpy(conteoEventos_d, conteoEventos.data(), NPIX*sizeof(int), cudaMemcpyHostToDevice);
             CUDA_CALL(cudaMemcpy(pixelesDatos_d, pixelesDatos.data(), npixDatos*sizeof(int), cudaMemcpyHostToDevice));
 
             thrust::fill(TSs.begin(), TSs.end(), 0.0);
-            calcularTSs(npix, npixDatos, nThetas, nAlphas, limtheta1, steptheta, limalpha1, stepalpha,
+            calcularTSs(NPIX, npixDatos, nThetas, nAlphas, limtheta1, steptheta, limalpha1, stepalpha,
                                                 normas_ptr, s_por_pix_ptr, n_H0_d, conteoEventos_d, pixelesDatos_d, TSs);
             auto max_iter = thrust::max_element(TSs.begin(),TSs.end());
             int max_index = max_iter - TSs.begin(); // Índice del máximo en el bloque
@@ -1705,7 +1184,7 @@ void porPseudoRigidez(){
             thrust::transform(TSs.begin(), TSs.end(), TSs_promedio.begin(), TSs_promedio.begin(), thrust::plus<double>());
         }
         resultadosMuestras.close();
-        ofstream archivoTSpromedio(carpetaResultados + to_string(percentiles[p]) + "R_" + escenario + "_CenA_promedio.dat");
+        ofstream archivoTSpromedio(carpetaResultados + to_string(percentiles[p]) + "pR_" + escenario + "_CenA_promedio.dat");
         thrust::host_vector<double> TSs_promedio_h = TSs_promedio;
         archivoTSpromedio << "theta alpha TS" << endl;
         for(int i = 0; i < nThetas; i++){
@@ -1739,7 +1218,7 @@ void test(){
     // cargarAbundancias("Escenarios/Abundancias/CenA/sc2.dat", abundanciasCatalogo);
 
     // Precargo posiciones del modelo
-    string archivoModelo = "Modelos/" + modelo + "/swift_bat_agn";
+    string archivoModelo = "Catalogos/" + modelo + ".dat";
     cout << "Cargando modelo de objetos: " << archivoModelo << endl;
     Objetos objetos = cargarModelo(archivoModelo, "eq", "gal", "deg");
 
@@ -1855,11 +1334,32 @@ void test(){
     cout << "Conteo promedio alrededor de Cen A en 27 grados: " << conteoProm << " +/- " << conteoDesv << endl;
 }
 
-int main(){
+const vector<string> catalogos = {
+    "2MASS_HyperLEDA",
+    "Fermi3FHL_AGN",
+    "Lunardini_SBG",
+    "SwiftBAT105_AGN"
+};
+int main(int argc, char** argv){
+    clock_t start, end;
+    start = clock();
+    // float Eth = 40.0;
+    // int catIdx = atoi(argv[1]);
+    // string catalogo = catalogos[catIdx];
+    // cout << "Catalogo seleccionado: " << catalogo << endl;
+    
+
+    // // SCAN2DCompleto(Eth, catalogo);
+
+    // vector<double> energias;
+    // for(double Eth = 32.0; Eth <= 80.0; Eth += 1.0) energias.push_back(Eth);
+    // SCAN2DyEth(catalogo, energias);
+
     // estudiarEscenario();
     // SCAN2DCompleto_v2();
     // porRigidez();
     porPseudoRigidez();
+
     // test();
 
     // string modelo = "2MASS_HyperLEDA";
@@ -1891,6 +1391,10 @@ int main(){
     // };
 
     // obtenerMapasDeSenal(archivosModelo, 15, guardarEn, false, false);
+
+    end = clock();
+    double tiempo = double(end - start) / CLOCKS_PER_SEC;
+    cout << "Tiempo total de ejecucion: " << tiempo << " segundos." << endl;
 
     return 0;
 }
