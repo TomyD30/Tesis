@@ -1,3 +1,5 @@
+#pragma once
+
 #include <iostream>
 #include <fstream>
 #include <vector>
@@ -18,10 +20,30 @@ struct RayoCosmico{
     RayoCosmico(coordEc, float, float);
 };
 
-void cargarDatosAuger(string NarchivoAuger, vector<RayoCosmico> &evAuger, float Emin, bool hor = true);
+struct RayoCosmicoXmax{
+    coordEc posTierra;
+    float E;
+    float th;
+    double Xmax;
+    RayoCosmicoXmax(coordEc, float, float, double);
+};
 
-void cargarFracsvsE(string Ncarpeta);
-void fracsvsE(double E, float fracs[5]);
+void cargarDatosAuger(string NarchivoAuger, vector<RayoCosmico> &evAuger, float Emin, bool hor = true);
+void cargarDatosAugerconXmax(string NarchivoAuger, vector<RayoCosmicoXmax> &evAuger, float Emin, bool hor);
+
+struct fracs_E{
+    vector<vector<float>> energiasElem;
+    vector<vector<float>> fracsElem;
+};
+struct fracs_E_2{
+    vector<float> energias;
+    vector<vector<float>> fracsElem;
+};
+
+fracs_E cargarFracsvsE(string Ncarpeta);    
+fracs_E_2 cargarFracsvsE_2(string Narchivo);
+void fracsvsE(double E, float fracs[5], fracs_E datos);
+void fracsvsE_2(double E, float fracs[5], fracs_E_2 datos);
 double determinarElemento(float fracs[5]);
 
 float anguloEntreDosPuntos(coordEc, coordEc);

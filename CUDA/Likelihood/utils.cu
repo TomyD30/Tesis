@@ -334,3 +334,298 @@ void calcularTSs(int npix, int npixDatos, int nThetas, int nAlphas, double limth
                         thrust::make_discard_iterator(),
                         TSs.begin());
 }
+
+// sin info + con info
+__global__ void calcularSenalObjetos(double theta, coordEsf *pixeles, double *w, int nObj, coordEsf *obj_pos, double *obj_flujo_aten, double *s){
+    // Calculo la señal de los objetos
+    int pix = blockIdx.x * blockDim.x + threadIdx.x; // Índice del píxel
+    if(pix >= NPIX) return; // Verificar límites
+    for(int i = 0; i < nObj; i++) s[pix] += w[pix]*obj_flujo_aten[i]*exp(productoPunto(pixeles[pix],obj_pos[i])/(2*(1-cos(theta))));
+}
+
+struct iteradorTS2{
+    int nPixTot, nPixDatos;
+    int *pixeles;
+    int nThetas, nAlphas;
+    double limtheta1, steptheta;
+    double limalpha1, stepalpha;
+    double *n_H0;
+    int *conteoEventos;
+    double *s_por_theta_y_pix_1, *s_por_theta_y_pix_2;
+    double *normas_1, *normas_2;
+    double theta2, alpha2;
+    double f1, f2;
+    iteradorTS2(int nPixTot_, int nPixDatos_, int *pixeles_, int nThetas_, double limtheta1_, double steptheta_, int nAlphas_,
+                    double limalpha1_, double stepalpha_, double *normas_1_, double *normas_2_, double *s_por_pix_1, double *s_por_pix_2, double *n_H0_, int *conteoEventos_, double theta2_, double alpha2_, double f1_, double f2_):
+        nPixTot(nPixTot_), nPixDatos(nPixDatos_), pixeles(pixeles_), nThetas(nThetas_), limtheta1(limtheta1_), steptheta(steptheta_), nAlphas(nAlphas_), limalpha1(limalpha1_), stepalpha(stepalpha_), 
+        n_H0(n_H0_), conteoEventos(conteoEventos_),
+        s_por_theta_y_pix_1(s_por_pix_1), s_por_theta_y_pix_2(s_por_pix_2),
+        normas_1(normas_1_), normas_2(normas_2_),
+        theta2(theta2_), alpha2(alpha2_), f1(f1_), f2(f2_){}
+    __device__ double operator()(int idx){
+        int idxPix = idx%nPixDatos;
+        int idxTheta = (idx/nPixDatos)%nThetas;
+        int idxAlpha = (idx/(nPixDatos*nThetas))%nAlphas;
+        int pix = pixeles[idxPix];
+        double alpha = limalpha1 + idxAlpha*stepalpha;
+        int idxTheta2 = static_cast<int>((theta2 - limtheta1)/steptheta);
+        double norma1 = normas_1[idxTheta];
+        double norma2 = normas_2[idxTheta2];
+        double nH0 = n_H0[pix];
+        double s1 = s_por_theta_y_pix_1[pix + idxTheta*nPixTot];
+        double s2 = s_por_theta_y_pix_2[pix + idxTheta2*nPixTot];
+        int k = conteoEventos[pix];
+        double alphaCat = f1*alpha + f2*alpha2;
+        double ts;
+        if(nH0 == 0.0) ts = 0.0; //creo que esto no hace falta porque los pixeles que paso son todos exposicion != 0
+        else ts = 2.0*k*log(((1.0-alphaCat)*nH0 + alpha*s1/norma1 + alpha2*s2/norma2)/nH0);
+        return ts;
+    }
+};
+
+void calcularTSs2(int npix, int npixDatos, int nThetas, int nAlphas, double limtheta1, double steptheta, double limalpha1, double stepalpha,
+                    double *normas_1_ptr, double *normas_2_ptr, double *s_por_theta_y_pix_ptr_1, double *s_por_theta_y_pix_ptr_2, double *n_H0_d, int *conteoEventos, int *pixelesDatos, double theta2, double alpha2, double f1, double f2, thrust::device_vector<double> &TSs)
+{
+    thrust::reduce_by_key(thrust::make_transform_iterator(thrust::make_counting_iterator(0), idxPix(npixDatos)),
+                        thrust::make_transform_iterator(thrust::make_counting_iterator(nThetas*nAlphas*npixDatos), idxPix(npixDatos)),
+                        thrust::make_transform_iterator(thrust::make_counting_iterator(0), iteradorTS2(npix, npixDatos, pixelesDatos, nThetas, limtheta1, steptheta, nAlphas, limalpha1, stepalpha, normas_1_ptr, normas_2_ptr, s_por_theta_y_pix_ptr_1, s_por_theta_y_pix_ptr_2, n_H0_d, conteoEventos, theta2, alpha2, f1, f2)),
+                        thrust::make_discard_iterator(),
+                        TSs.begin());
+}
+
+struct iteradorTS2_2{
+    int nPixTot, nPixDatos;
+    int *pixeles;
+    int nThetas, nAlphas;
+    double limtheta1, steptheta;
+    double limalpha1, stepalpha;
+    double *n_H0;
+    int *conteoEventos;
+    double *s_por_theta_y_pix_1, *s_por_theta_y_pix_2;
+    double *normas_1, *normas_2;
+    double theta2;
+    iteradorTS2_2(int nPixTot_, int nPixDatos_, int *pixeles_, int nThetas_, double limtheta1_, double steptheta_, int nAlphas_,
+                    double limalpha1_, double stepalpha_, double *normas_1_, double *normas_2_, double *s_por_pix_1, double *s_por_pix_2, double *n_H0_, int *conteoEventos_, double theta2_):
+        nPixTot(nPixTot_), nPixDatos(nPixDatos_), pixeles(pixeles_), nThetas(nThetas_), limtheta1(limtheta1_), steptheta(steptheta_), nAlphas(nAlphas_), limalpha1(limalpha1_), stepalpha(stepalpha_), 
+        n_H0(n_H0_), conteoEventos(conteoEventos_),
+        s_por_theta_y_pix_1(s_por_pix_1), s_por_theta_y_pix_2(s_por_pix_2),
+        normas_1(normas_1_), normas_2(normas_2_),
+        theta2(theta2_){}
+    __device__ double operator()(int idx){
+        int idxPix = idx%nPixDatos;
+        int idxTheta = (idx/nPixDatos)%nThetas;
+        int idxAlpha = (idx/(nPixDatos*nThetas))%nAlphas;
+        int pix = pixeles[idxPix];
+        double alpha = limalpha1 + idxAlpha*stepalpha;
+        int idxTheta2 = static_cast<int>((theta2 - limtheta1)/steptheta);
+        double norma1 = normas_1[idxTheta];
+        double norma2 = normas_2[idxTheta2];
+        double nH0 = n_H0[pix];
+        double s1 = s_por_theta_y_pix_1[pix + idxTheta*nPixTot];
+        double s2 = s_por_theta_y_pix_2[pix + idxTheta2*nPixTot];
+        int k = conteoEventos[pix];
+        double ts;
+        if(nH0 == 0.0) ts = 0.0; //creo que esto no hace falta porque los pixeles que paso son todos exposicion != 0
+        else ts = 2.0*k*log(((1.0-alpha)*nH0 + alpha*(s1+s2)/(norma1+norma2))/nH0);
+        return ts;
+    }
+};
+
+void calcularTSs2_2(int npix, int npixDatos, int nThetas, int nAlphas, double limtheta1, double steptheta, double limalpha1, double stepalpha,
+                    double *normas_1_ptr, double *normas_2_ptr, double *s_por_theta_y_pix_ptr_1, double *s_por_theta_y_pix_ptr_2, double *n_H0_d, int *conteoEventos, int *pixelesDatos, double theta2,
+                    thrust::device_vector<double> &TSs)
+{
+    thrust::reduce_by_key(thrust::make_transform_iterator(thrust::make_counting_iterator(0), idxPix(npixDatos)),
+                        thrust::make_transform_iterator(thrust::make_counting_iterator(nThetas*nAlphas*npixDatos), idxPix(npixDatos)),
+                        thrust::make_transform_iterator(thrust::make_counting_iterator(0), iteradorTS2_2(npix, npixDatos, pixelesDatos, nThetas, limtheta1, steptheta, nAlphas, limalpha1, stepalpha, normas_1_ptr, normas_2_ptr, s_por_theta_y_pix_ptr_1, s_por_theta_y_pix_ptr_2, n_H0_d, conteoEventos, theta2)),
+                        thrust::make_discard_iterator(),
+                        TSs.begin());
+}
+
+struct iteradorTS2Pob{
+    int nPixTot, nPixDatos;
+    int *pixeles;
+    int nThetas, nAlphas;
+    double limalpha1, stepalpha;
+    double *nH0_1, *nH0_2;
+    double *s_por_theta_y_pix_1, *s_por_theta_y_pix_2; //la señal de cada poblacion
+    double *norm_por_theta_1, *norm_por_theta_2; //las normalizaciones de la parte de la señal
+    int *conteoEventos1, *conteoEventos2; //conteo de eventos de cada poblacion
+    iteradorTS2Pob(int nPixTot_, int nPixDatos_, int *pixeles_, int nThetas_, int nAlphas_, double limalpha1_, double stepalpha_, 
+                    double *nH0_1_, double *nH0_2_,
+                    double *s_por_theta_y_pix_1_, double *s_por_theta_y_pix_2_,
+                    double *norm_por_theta_1_, double *norm_por_theta_2_,
+                    int *conteoEventos1_, int *conteoEventos2_):
+        nPixTot(nPixTot_), nPixDatos(nPixDatos_), pixeles(pixeles_), nThetas(nThetas_), nAlphas(nAlphas_),
+        limalpha1(limalpha1_), stepalpha(stepalpha_), nH0_1(nH0_1_), nH0_2(nH0_2_),
+        s_por_theta_y_pix_1(s_por_theta_y_pix_1_), s_por_theta_y_pix_2(s_por_theta_y_pix_2_),
+        norm_por_theta_1(norm_por_theta_1_), norm_por_theta_2(norm_por_theta_2_),
+        conteoEventos1(conteoEventos1_), conteoEventos2(conteoEventos2_) {}
+    __device__ double operator()(int idx){
+        int idxPix = idx%nPixDatos;
+        int idxTheta = (idx/nPixDatos)%nThetas;
+        int idxAlpha = (idx/(nPixDatos*nThetas))%nAlphas;
+        int pix = pixeles[idxPix];
+        double alpha = limalpha1 + idxAlpha*stepalpha;
+        double nH01 = nH0_1[pix];
+        double nH02 = nH0_2[pix];
+        double s1 = s_por_theta_y_pix_1[pix + idxTheta*nPixTot], s2 = s_por_theta_y_pix_2[pix + idxTheta*nPixTot];
+        double norm_s1 = norm_por_theta_1[idxTheta], norm_s2 = norm_por_theta_2[idxTheta];
+        int k1 = conteoEventos1[pix], k2 = conteoEventos2[pix];
+        double ts = 0.0;
+        if(nH01 != 0.0) ts += k1*log(((1.0 - alpha)*nH01 + alpha*s1/norm_s1)/nH01);
+        if(nH02 != 0.0) ts += k2*log(((1.0 - alpha)*nH02 + alpha*s2/norm_s2)/nH02);
+        return 2.0*ts;
+    }
+};
+
+__global__ void precalcularSenalObjetos2Pob(int ntheta, double limtheta1, double steptheta, int npix, coordEsf *pixeles, int nObj, coordEsf *obj_pos, double *w1, double *w2, double *obj_flujo_aten1, double *obj_flujo_aten2, double *s1, double *s2){
+    // Calculo la señal de los objetos
+    int pix = blockIdx.x * blockDim.x + threadIdx.x; // Índice del píxel
+    int idxTheta = blockIdx.y; 
+    if(idxTheta >= ntheta or pix >= npix) return; // Verificar límites
+    double theta = limtheta1 + idxTheta * steptheta; 
+    theta *= M_PI/180.0; // Convertir a radianes
+    double expFactor;
+    for(int i = 0; i < nObj; i++){
+        expFactor = exp(productoPunto(pixeles[pix],obj_pos[i])/(2*(1.0-cos(theta))));
+        s1[pix + npix*idxTheta] += w1[pix]*obj_flujo_aten1[i]*expFactor;
+        s2[pix + npix*idxTheta] += w2[pix]*obj_flujo_aten2[i]*expFactor;
+    }
+}
+
+void calcularTSs2Pob(int npix, int npixDatos, int *pixelesDatos, int nThetas, int nAlphas, double limtheta1, double steptheta, double limalpha1, double stepalpha,
+                    double *nH0_1, double *nH0_2,
+                    double *s_por_por_theta_y_pix_1, double *s_por_por_theta_y_pix_2,
+                    double *norm_por_theta_1, double *norm_por_theta_2,
+                    int *conteoEventos1, int *conteoEventos2,
+                    thrust::device_vector<double> &TSs)
+{
+    thrust::reduce_by_key(thrust::make_transform_iterator(thrust::make_counting_iterator(0), idxPix(npixDatos)),
+                        thrust::make_transform_iterator(thrust::make_counting_iterator(nThetas*nAlphas*npixDatos), idxPix(npixDatos)),
+                        thrust::make_transform_iterator(thrust::make_counting_iterator(0), iteradorTS2Pob(npix, npixDatos, pixelesDatos, nThetas, nAlphas, limalpha1, stepalpha, nH0_1, nH0_2, s_por_por_theta_y_pix_1, s_por_por_theta_y_pix_2, norm_por_theta_1, norm_por_theta_2, conteoEventos1, conteoEventos2)),
+                        thrust::make_discard_iterator(),
+                        TSs.begin());
+}
+
+struct iteradorTS2Pob_2{
+    int nPixTot, nPixDatos;
+    int *pixeles;
+    int nThetas, nAlphas;
+    double limtheta1, steptheta;
+    double limalpha1, stepalpha;
+    double *nH0_1, *nH0_2;
+    double *s_por_theta_y_pix_1, *s_por_theta_y_pix_2; //la señal de cada poblacion
+    double *norm_por_theta_1, *norm_por_theta_2; //las normalizaciones de la parte de la señal
+    int *conteoEventos1, *conteoEventos2; //conteo de eventos de cada poblacion
+    double theta1, alpha1; //angulo fijo de la primera poblacion
+    iteradorTS2Pob_2(int nPixTot_, int nPixDatos_, int *pixeles_, int nThetas_, int nAlphas_, double limtheta1_, double steptheta_, double limalpha1_, double stepalpha_, 
+                    double *nH0_1_, double *nH0_2_,
+                    double *s_por_theta_y_pix_1_, double *s_por_theta_y_pix_2_,
+                    double *norm_por_theta_1_, double *norm_por_theta_2_,
+                    int *conteoEventos1_, int *conteoEventos2_, double theta1_, double alpha1_):
+        nPixTot(nPixTot_), nPixDatos(nPixDatos_), pixeles(pixeles_), nThetas(nThetas_), nAlphas(nAlphas_),
+        limtheta1(limtheta1_), steptheta(steptheta_), limalpha1(limalpha1_), stepalpha(stepalpha_), nH0_1(nH0_1_), nH0_2(nH0_2_),
+        s_por_theta_y_pix_1(s_por_theta_y_pix_1_), s_por_theta_y_pix_2(s_por_theta_y_pix_2_),
+        norm_por_theta_1(norm_por_theta_1_), norm_por_theta_2(norm_por_theta_2_),
+        conteoEventos1(conteoEventos1_), conteoEventos2(conteoEventos2_), theta1(theta1_), alpha1(alpha1_) {};
+    __device__ double operator()(int idx){
+        int idxPix = idx%nPixDatos;
+        int idxTheta = (idx/nPixDatos)%nThetas;
+        int idxAlpha = (idx/(nPixDatos*nThetas))%nAlphas;
+        int pix = pixeles[idxPix];
+        double alpha = limalpha1 + idxAlpha*stepalpha;
+        double nH01 = nH0_1[pix];
+        double nH02 = nH0_2[pix];
+        int idxTheta1 = static_cast<int>((theta1 - limtheta1)/steptheta);
+        double s1 = s_por_theta_y_pix_1[pix + idxTheta1*nPixTot], s2 = s_por_theta_y_pix_2[pix + idxTheta*nPixTot];
+        double norm_s1 = norm_por_theta_1[idxTheta1], norm_s2 = norm_por_theta_2[idxTheta];
+        int k1 = conteoEventos1[pix], k2 = conteoEventos2[pix];
+        double ts = 0.0;
+        if(nH01 != 0.0) ts += 2.0*(k1*log(((1.0 - alpha1)*nH01 + alpha1*s1/norm_s1)/nH01));
+        if(nH02 != 0.0) ts += 2.0*(k2*log(((1.0 - alpha)*nH02 + alpha*s2/norm_s2)/nH02));
+        return ts;
+    }
+};
+
+void calcularTSs2Pob_2(int npix, int npixDatos, int *pixelesDatos, int nThetas, int nAlphas, double limtheta1, double steptheta, double limalpha1, double stepalpha,
+                    double *nH0_1, double *nH0_2,
+                    double *s_por_por_theta_y_pix_1, double *s_por_por_theta_y_pix_2,
+                    double *norm_por_theta_1, double *norm_por_theta_2,
+                    int *conteoEventos1, int *conteoEventos2,
+                    double theta1, double alpha1,
+                    thrust::device_vector<double> &TSs)
+{
+    thrust::reduce_by_key(thrust::make_transform_iterator(thrust::make_counting_iterator(0), idxPix(npixDatos)),
+                        thrust::make_transform_iterator(thrust::make_counting_iterator(nThetas*nAlphas*npixDatos), idxPix(npixDatos)),
+                        thrust::make_transform_iterator(thrust::make_counting_iterator(0), iteradorTS2Pob_2(npix, npixDatos, pixelesDatos, nThetas, nAlphas, limtheta1, steptheta, limalpha1, stepalpha, nH0_1, nH0_2, s_por_por_theta_y_pix_1, s_por_por_theta_y_pix_2, norm_por_theta_1, norm_por_theta_2, conteoEventos1, conteoEventos2, theta1, alpha1)),
+                        thrust::make_discard_iterator(),
+                        TSs.begin());
+}
+
+// struct iteradorTS2Pob_3{
+//     int nPixTot, nPixDatos;
+//     int *pixeles;
+//     int nThetas, nAlphas;
+//     double limtheta1, steptheta;
+//     double limalpha1, stepalpha;
+//     double *nH0_1, *nH0_2;
+//     double *s_por_theta_y_pix_1, *s_por_theta_y_pix_2; //la señal de cada poblacion
+//     double *norm_por_theta_1, *norm_por_theta_2; //las normalizaciones de la parte de la señal
+//     int *conteoEventos1, *conteoEventos2; //conteo de eventos de cada poblacion
+//     double theta1, alpha1; //angulo fijo de la primera poblacion
+//     iteradorTS2Pob_3(int nPixTot_, int nPixDatos_, int *pixeles_, int nThetas_, int nAlphas_, double limtheta1_, double steptheta_, double limalpha1_, double stepalpha_, 
+//                     double *nH0_1_, double *nH0_2_,
+//                     double *s_por_theta_y_pix_1_, double *s_por_theta_y_pix_2_,
+//                     double *norm_por_theta_1_, double *norm_por_theta_2_,
+//                     int *conteoEventos1_, int *conteoEventos2_, double theta1_, double alpha1_):
+//         nPixTot(nPixTot_), nPixDatos(nPixDatos_), pixeles(pixeles_), nThetas(nThetas_), nAlphas(nAlphas_),
+//         limtheta1(limtheta1_), steptheta(steptheta_), limalpha1(limalpha1_), stepalpha(stepalpha_), nH0_1(nH0_1_), nH0_2(nH0_2_),
+//         s_por_theta_y_pix_1(s_por_theta_y_pix_1_), s_por_theta_y_pix_2(s_por_theta_y_pix_2_),
+//         norm_por_theta_1(norm_por_theta_1_), norm_por_theta_2(norm_por_theta_2_),
+//         conteoEventos1(conteoEventos1_), conteoEventos2(conteoEventos2_), theta1(theta1_), alpha1(alpha1_) {};
+//     __device__ double operator()(int idx){
+//         int idxPix = idx%nPixDatos;
+//         int idxTheta = (idx/nPixDatos)%nThetas;
+//         int idxAlpha = (idx/(nPixDatos*nThetas))%nAlphas;
+//         int pix = pixeles[idxPix];
+//         double alpha = limalpha1 + idxAlpha*stepalpha;
+//         double nH01 = nH0_1[pix];
+//         double nH02 = nH0_2[pix];
+//         double s1 = s_por_theta_y_pix_1[pix + idxTheta1*nPixTot], s2 = s_por_theta_y_pix_2[pix + idxTheta*nPixTot];
+//         double norm_s1 = norm_por_theta_1[idxTheta], norm_s2 = norm_por_theta_2[idxTheta];
+//         int k1 = conteoEventos1[pix], k2 = conteoEventos2[pix];
+//         double ts = 0.0;
+//         if(nH01 != 0.0) ts += 2.0*(k1*log(((1.0 - alpha)*nH01 + alpha*s1/norm_s1)/nH01));
+//         if(nH02 != 0.0) ts += 2.0*(k2*log(((1.0 - alpha)*nH02 + alpha*s2/norm_s2)/nH02));
+//         return ts;
+//     }
+// };
+
+// void calcularTSs2Pob_3(int npix, int npixDatos, int *pixelesDatos, int nThetas, int nAlphas, double limtheta1, double steptheta, double limalpha1, double stepalpha,
+//                     double *nH0_1, double *nH0_2,
+//                     double *s_por_por_theta_y_pix_1, double *s_por_por_theta_y_pix_2,
+//                     double *norm_por_theta_1, double *norm_por_theta_2,
+//                     int *conteoEventos1, int *conteoEventos2,
+//                     double theta1, double alpha1,
+//                     thrust::device_vector<double> &TSs)
+// {
+//     thrust::reduce_by_key(thrust::make_transform_iterator(thrust::make_counting_iterator(0), idxPix(npixDatos)),
+//                         thrust::make_transform_iterator(thrust::make_counting_iterator(nThetas*nAlphas*npixDatos), idxPix(npixDatos)),
+//                         thrust::make_transform_iterator(thrust::make_counting_iterator(0), iteradorTS2Pob_2(npix, npixDatos, pixelesDatos, nThetas, nAlphas, limtheta1, steptheta, limalpha1, stepalpha, nH0_1, nH0_2, s_por_por_theta_y_pix_1, s_por_por_theta_y_pix_2, norm_por_theta_1, norm_por_theta_2, conteoEventos1, conteoEventos2, theta1, alpha1)),
+//                         thrust::make_discard_iterator(),
+//                         TSs.begin());
+// }
+
+__global__ void precalcularSenalObjetos2Pob_4(int ntheta, double limtheta1, double steptheta, int npix, coordEsf *pixeles, int nObj, coordEsf *obj_pos, double *w1, double *w2, double *obj_flujo_aten1, double *obj_flujo_aten2, double *s1, double *s2, double p){
+    // Calculo la señal de los objetos
+    int pix = blockIdx.x * blockDim.x + threadIdx.x; // Índice del píxel
+    int idxTheta = blockIdx.y; 
+    if(idxTheta >= ntheta or pix >= npix) return; // Verificar límites
+    double theta = limtheta1 + idxTheta * steptheta; 
+    theta *= M_PI/180.0; // Convertir a radianes
+    for(int i = 0; i < nObj; i++){
+        s1[pix + npix*idxTheta] += w1[pix]*obj_flujo_aten1[i]*exp(productoPunto(pixeles[pix],obj_pos[i])/(2*(1-cos(theta))));;
+        s2[pix + npix*idxTheta] += w2[pix]*obj_flujo_aten2[i]*exp(productoPunto(pixeles[pix],obj_pos[i])/(2*(1-cos(theta*p))));;
+    }
+}

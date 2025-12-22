@@ -1,6 +1,6 @@
 #include "likelihood.cuh"
 
-void SCAN2DCompleto(float Eth, string modelo){
+void SCAN2DCompleto(float Eth, string modelo, string archivoAuger){
     clock_t start, end;
     start = clock();
 
@@ -37,11 +37,11 @@ void SCAN2DCompleto(float Eth, string modelo){
     double norm = sumar(exposicion.valores,npix);
     for(int i = 0; i < npix; i++) n_H0[i] = exposicion.valores[i]/norm;
 
-    string archivoModelo = "Modelos/" + modelo + "/HECF2023.dat";
+    string archivoModelo = "Catalogos Atenuados/" + modelo + "/HECF2023.dat";
     cout << "Cargando modelo de objetos: " << archivoModelo << endl;
     Objetos objetos = cargarModelo(archivoModelo, "eq", "gal", "deg");
     // RayosCosmicos evsAuger = cargarDatosAuger_porRigidez("Datos/2022_38EeV_100He.dat", 20.0, "eq", "gal", "deg", true);
-    RayosCosmicos evsAuger = cargarDatosAuger("../../Datos/2022_32EeV.dat", Eth, "eq", "gal", "deg", true);
+    RayosCosmicos evsAuger = cargarDatosAuger(archivoAuger, Eth, "eq", "gal", "deg", true);
 
     // evsAuger = agruparYTomarMuestra(evsAuger);
 
@@ -143,7 +143,7 @@ void SCAN2DCompleto(float Eth, string modelo){
     double alphamax = limalpha1 + (max_index/nThetas)*stepalpha; // Calcular alpha correspondiente al máximo
     resultTS resultado = {tsmax, thetamax, alphamax};
     // Guardo los ts, thetas y alpha para crear un mapa
-    ofstream salida("Resultados/HECF2023/" + to_string(Eth) + "EeV_" + modelo + "_mapaTSs.txt");
+    ofstream salida("Resultados/HECF2023_test/" + to_string(Eth) + "EeV_" + modelo + "_mapaTSs.txt");
     thrust::host_vector<double> TSs_h = TSs;
     salida << "theta alpha TS" << endl;
     for(int i = 0; i < nThetas; i++){
@@ -158,7 +158,7 @@ void SCAN2DCompleto(float Eth, string modelo){
     cudaFree(conteoEventos_d);
     cudaFree(pixelesDatos_d);
 
-    string guardarEn = "Resultados/HECF2023/" + to_string(Eth) + "EeV_" + modelo + ".txt";
+    string guardarEn = "Resultados/HECF2023_test/" + to_string(Eth) + "EeV_" + modelo + ".txt";
     ofstream archivoTSs(guardarEn);
     archivoTSs << "theta alpha TS" << endl;
     archivoTSs << resultado.thetamax << " " << resultado.alphamax << " " << resultado.tsmax << endl;
@@ -253,7 +253,7 @@ void SCAN2DyEth(const string catalogo, const vector<double> &energias){
     cout << "--- Scan 2D ---" << endl;
     cout << "Theta: " << limtheta1 << " a " << limtheta2 << " grados, paso: " << steptheta << " grados (n = " << nThetas << ")" << endl; 
     cout << "Alpha: " << limalpha1 << " a " << limalpha2 << ", paso: " << stepalpha << " (n = " << nAlphas << ")" << endl;
-;
+
     thrust::device_vector<double> s_por_pix(npix*nThetas);
     thrust::device_vector<double> normas(nThetas);
     dim3 gridSize((npix + NUMTHREADS - 1) / NUMTHREADS, nThetas);

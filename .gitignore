@@ -11,3 +11,5 @@ main
 *.dat
 *.txt
 core.*
+Modelos/
+Escenarios/

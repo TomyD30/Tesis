@@ -161,6 +161,20 @@ static const double b1seLHC = -1.812;
 static const double b2seLHC = 0.232;
 
 
+// Parametros actualizados 
+const vector<string> MODELS = {"eposlhc","qgsjetII04","sibyll2.3c", "sibyll2.3d"};
+const double a_mu[4][3] = { {775.457, -10.399, -1.753}, {758.650, -12.357, -1.2454}, {788.561, -14.871, -1.224}, {785.852, -15.5994, -1.06906}};
+const double b_mu[4][3] = { {58.529, -0.826,  0.231}, {56.594, -1.012, 0.229}, {59.924, -0.287, 0.0673}, {60.5929, -0.786014, 0.200728}};
+const double c_mu[4][3] = { {-1.408,  0.226, -0.100}, {-0.535, -0.173, -0.0192}, {-0.959, 0.211,  -0.0648}, {-0.689462, -0.294794, 0.0399432}};
+
+const double a_sigma[4][3] = { {32.263, 3.943, -0.864}, {35.424, 6.759, -1.462}, {40.810, -0.975, -0.617}, {41.0345, -2.17329, -0.306202}};
+const double b_sigma[4][3] = { {1.275, -1.812, 0.232}, {-0.796, 0.202, -0.0143}, {-0.497, -0.774, 0.149}, {-0.309466, -1.16496, 0.225445}};
+const double c_sigma[4][3] = { {0., 0., 0.}, {0., 0., 0.}, {0., 0., 0.}, {0., 0., 0.}};
+
+const double a_lambda[4][3] = { {0.641, 0.220, 0.171}, {0.672, 0.374, 0.0753}, {0.783, 0.285,-0.0043}, {0.799493, 0.235235,0.00856884}};
+const double b_lambda[4][3] = { {0.0726, 0.0353, -0.0131}, {0.0304, 0.0474, -0.0006}, {0.0587, 0.0224, -0.0041}, {0.0632135, -0.0012847, 0.000330525}};
+const double c_lambda[4][3] = { {0., 0., 0.}, {0., 0.,0.}, {0., 0., 0.}, {0., 0., 0.}};
+
 //////////////////////////////
 
 //// PARAMETERS FOR XMAX OF PHOTONS /////
@@ -265,43 +279,61 @@ double GenGumbel(){ //genera un numero aleatorio siguiendo la dist de gumbel a p
 
 void XmaxNuclei(double A, double E, int M){ //fija los parametros a usar para generar la gumbel
     // Gumbel parameterization for xmax
-    double lambda = 0;
-    double mu = 0;
-    double sigma = 0;
+    // double lambda = 0;
+    // double mu = 0;
+    // double sigma = 0;
     
-    if ( M == 0 ){
-        // QGSJetII-03
-      lambda = ( a0lq + a1lq*log(A) + a2lq*log(A)*log(A) ) + ( b0lq + b1lq*log(A) + b2lq*log(A)*log(A) )*log10((double)E/EREF);
-      mu = ( a0mq + a1mq*log(A) + a2mq*log(A)*log(A) ) + ( b0mq + b1mq*log(A) + b2mq*log(A)*log(A) )*log10((double)E/EREF) + ( c0mq + c1mq*log(A) + c2mq*log(A)*log(A) )*log10((double)E/EREF)*log10((double)E/EREF);
-      sigma = ( a0sq + a1sq*log(A) + a2sq*log(A)*log(A) ) + ( b0sq + b1sq*log(A) + b2sq*log(A)*log(A) )*log10((double)E/EREF);
-    }
+    // if ( M == 0 ){
+    //     // QGSJetII-03
+    //   lambda = ( a0lq + a1lq*log(A) + a2lq*log(A)*log(A) ) + ( b0lq + b1lq*log(A) + b2lq*log(A)*log(A) )*log10((double)E/EREF);
+    //   mu = ( a0mq + a1mq*log(A) + a2mq*log(A)*log(A) ) + ( b0mq + b1mq*log(A) + b2mq*log(A)*log(A) )*log10((double)E/EREF) + ( c0mq + c1mq*log(A) + c2mq*log(A)*log(A) )*log10((double)E/EREF)*log10((double)E/EREF);
+    //   sigma = ( a0sq + a1sq*log(A) + a2sq*log(A)*log(A) ) + ( b0sq + b1sq*log(A) + b2sq*log(A)*log(A) )*log10((double)E/EREF);
+    // }
+    // else  if ( M==1 ){
+    //     // QGSJetII-04
+    //    lambda = ( a0lq4 + a1lq4*log(A) + a2lq4*log(A)*log(A) ) + ( b0lq4 + b1lq4*log(A) + b2lq4*log(A)*log(A) )*log10((double)E/EREF);
+    //    mu = ( a0mq4 + a1mq4*log(A) + a2mq4*log(A)*log(A) ) + ( b0mq4 + b1mq4*log(A) + b2mq4*log(A)*log(A) )*log10((double)E/EREF) + ( c0mq4 + c1mq4*log(A) + c2mq4*log(A)*log(A) )*log10((double)E/EREF)*log10((double)E/EREF);
+    //    sigma = ( a0sq4 + a1sq4*log(A) + a2sq4*log(A)*log(A) ) + ( b0sq4 + b1sq4*log(A) + b2sq4*log(A)*log(A) )*log10((double)E/EREF);
 
-    else  if ( M==1 ){
-        // QGSJetII-04
-       lambda = ( a0lq4 + a1lq4*log(A) + a2lq4*log(A)*log(A) ) + ( b0lq4 + b1lq4*log(A) + b2lq4*log(A)*log(A) )*log10((double)E/EREF);
-       mu = ( a0mq4 + a1mq4*log(A) + a2mq4*log(A)*log(A) ) + ( b0mq4 + b1mq4*log(A) + b2mq4*log(A)*log(A) )*log10((double)E/EREF) + ( c0mq4 + c1mq4*log(A) + c2mq4*log(A)*log(A) )*log10((double)E/EREF)*log10((double)E/EREF);
-       sigma = ( a0sq4 + a1sq4*log(A) + a2sq4*log(A)*log(A) ) + ( b0sq4 + b1sq4*log(A) + b2sq4*log(A)*log(A) )*log10((double)E/EREF);
+    // } else if ( M == 2 ) {
+    //     // Sybyll 2.1
+    //     lambda = ( a0ls + a1ls*log(A) + a2ls*log(A)*log(A) ) + ( b0ls + b1ls*log(A) + b2ls*log(A)*log(A) )*log10((double)E/EREF);
+    //     mu = ( a0ms + a1ms*log(A) + a2ms*log(A)*log(A) ) + ( b0ms + b1ms*log(A) + b2ms*log(A)*log(A) )*log10((double)E/EREF)  + ( c0ms + c1ms*log(A) + c2ms*log(A)*log(A) )*log10((double)E/EREF)*log10((double)E/EREF);                    
+    //     sigma = ( a0ss + a1ss*log(A) + a2ss*log(A)*log(A) ) + ( b0ss + b1ss*log(A) + b2ss*log(A)*log(A) )*log10((double)E/EREF);
 
-    } else if ( M == 2 ) {
-        // Sybyll 2.1
-        lambda = ( a0ls + a1ls*log(A) + a2ls*log(A)*log(A) ) + ( b0ls + b1ls*log(A) + b2ls*log(A)*log(A) )*log10((double)E/EREF);
-        mu = ( a0ms + a1ms*log(A) + a2ms*log(A)*log(A) ) + ( b0ms + b1ms*log(A) + b2ms*log(A)*log(A) )*log10((double)E/EREF)  + ( c0ms + c1ms*log(A) + c2ms*log(A)*log(A) )*log10((double)E/EREF)*log10((double)E/EREF);                    
-        sigma = ( a0ss + a1ss*log(A) + a2ss*log(A)*log(A) ) + ( b0ss + b1ss*log(A) + b2ss*log(A)*log(A) )*log10((double)E/EREF);
+    // }else if (M == 3) {
+    //     // Epos 1.99
+    //     lambda = ( a0le + a1le*log(A) + a2le*log(A)*log(A) ) + ( b0le + b1le*log(A) + b2le*log(A)*log(A) )*log10((double)E/EREF);
+    //     mu = ( a0me + a1me*log(A) + a2me*log(A)*log(A) ) + ( b0me + b1me*log(A) + b2me*log(A)*log(A) )*log10((double)E/EREF)  + ( c0me + c1me*log(A) + c2me*log(A)*log(A) )*log10((double)E/EREF)*log10((double)E/EREF);                    
+    //     sigma = ( a0se + a1se*log(A) + a2se*log(A)*log(A) ) + ( b0se + b1se*log(A) + b2se*log(A)*log(A) )*log10((double)E/EREF);
 
-    }else if (M == 3) {
-        // Epos 1.99
-        lambda = ( a0le + a1le*log(A) + a2le*log(A)*log(A) ) + ( b0le + b1le*log(A) + b2le*log(A)*log(A) )*log10((double)E/EREF);
-        mu = ( a0me + a1me*log(A) + a2me*log(A)*log(A) ) + ( b0me + b1me*log(A) + b2me*log(A)*log(A) )*log10((double)E/EREF)  + ( c0me + c1me*log(A) + c2me*log(A)*log(A) )*log10((double)E/EREF)*log10((double)E/EREF);                    
-        sigma = ( a0se + a1se*log(A) + a2se*log(A)*log(A) ) + ( b0se + b1se*log(A) + b2se*log(A)*log(A) )*log10((double)E/EREF);
+    // } else if (M == 4 ) {
+    //   //epos-LHC
+    //   lambda = ( a0leLHC + a1leLHC*log(A) + a2leLHC*log(A)*log(A) ) + ( b0leLHC + b1leLHC*log(A) + b2leLHC*log(A)*log(A) )*log10((double)E/EREF);
+    //   mu = ( a0meLHC + a1meLHC*log(A) + a2meLHC*log(A)*log(A) ) + ( b0meLHC + b1meLHC*log(A) + b2meLHC*log(A)*log(A) )*log10((double)E/EREF) + ( c0meLHC + c1meLHC*log(A) + c2meLHC*log(A)*log(A) )*log10((double)E/EREF)*log10((double)E/EREF);                    
+    //   sigma = ( a0seLHC + a1seLHC*log(A) + a2seLHC*log(A)*log(A) ) + ( b0seLHC + b1seLHC*log(A) + b2seLHC*log(A)*log(A) )*log10((double)E/EREF);
 
-    } else if (M == 4 ) {
-      //epos-LHC
-      lambda = ( a0leLHC + a1leLHC*log(A) + a2leLHC*log(A)*log(A) ) + ( b0leLHC + b1leLHC*log(A) + b2leLHC*log(A)*log(A) )*log10((double)E/EREF);
-      mu = ( a0meLHC + a1meLHC*log(A) + a2meLHC*log(A)*log(A) ) + ( b0meLHC + b1meLHC*log(A) + b2meLHC*log(A)*log(A) )*log10((double)E/EREF) + ( c0meLHC + c1meLHC*log(A) + c2meLHC*log(A)*log(A) )*log10((double)E/EREF)*log10((double)E/EREF);                    
-      sigma = ( a0seLHC + a1seLHC*log(A) + a2seLHC*log(A)*log(A) ) + ( b0seLHC + b1seLHC*log(A) + b2seLHC*log(A)*log(A) )*log10((double)E/EREF);
+    // } else { 
+    //   cerr << "wrong model! " << endl; exit(0); }
 
-    } else { 
-      cerr << "wrong model! " << endl; exit(0); }
+    double lnA = log(A);
+    double lE = log10((double)E/EREF); // E in eV, EREF in eV
+
+    double p0_mu = a_mu[M][0] + a_mu[M][1]*lnA + a_mu[M][2]*lnA*lnA;
+    double p1_mu = b_mu[M][0] + b_mu[M][1]*lnA + b_mu[M][2]*lnA*lnA;
+    double p2_mu = c_mu[M][0] + c_mu[M][1]*lnA + c_mu[M][2]*lnA*lnA;
+    
+    double p0_sigma = a_sigma[M][0] + a_sigma[M][1]*lnA + a_sigma[M][2]*lnA*lnA;
+    double p1_sigma = b_sigma[M][0] + b_sigma[M][1]*lnA + b_sigma[M][2]*lnA*lnA;
+    double p2_sigma = c_sigma[M][0] + c_sigma[M][1]*lnA + c_sigma[M][2]*lnA*lnA;
+    
+    double p0_lambda = a_lambda[M][0] + a_lambda[M][1]*lnA + a_lambda[M][2]*lnA*lnA;
+    double p1_lambda = b_lambda[M][0] + b_lambda[M][1]*lnA + b_lambda[M][2]*lnA*lnA;
+    double p2_lambda = c_lambda[M][0] + c_lambda[M][1]*lnA + c_lambda[M][2]*lnA*lnA;
+        
+    double mu = p0_mu + p1_mu*lE + p2_mu*lE*lE;
+    double sigma = p0_sigma + p1_sigma*lE + p2_sigma*lE*lE;
+    double lambda = p0_lambda + p1_lambda*lE + p2_lambda*lE*lE;
   
     MU = mu;
     LAMBDA = lambda;
@@ -337,7 +369,6 @@ void XmaxPhoton(double E, int M){
 ///////////////////////////////////////////
 
 void GenXmax(long N, double E, double A, int MODEL, int XFLAG, double *Xmaxs){
-
     // set global parameters for generating Gumbel variates
     if(A==0){
         XmaxPhoton(E, MODEL);

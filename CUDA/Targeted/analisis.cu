@@ -19,6 +19,9 @@ void Analisis::cargarDatosAuger(string NarchivoAuger, float Emin){
         cout << "No se pudo abrir el archivo del Auger: " << NarchivoAuger << endl;
         exit(1);
     }
+    else{
+        cout << "Archivo del Auger cargado: " << NarchivoAuger << endl;
+    }
     float ra, dec, th, E;
     vector<RayoCosmico> aux;
     int nAuger = 0;
@@ -169,11 +172,13 @@ void Analisis::pvalueAprox(int nSim, bool penalizar, int nSimPost, string guarda
 
     cout << "P-value: " << pvalue << " en Eth=" << EBusq[eMin] << " y Ang=" << angBusq[aMin] << endl;
     cout << "Se observan " << nEvAuger[eMin*ANGBINS+aMin] << " eventos y se esperaban " << 1.0*h_nEvSim[eMin*ANGBINS+aMin]/nSim << endl;
+    cout << "Numero de eventos con E>=" << EBusq[eMin] << ": " << nEvxE[eMin] << endl;
     if(penalizar) cout << "Post-trial: " << postTrial << endl;
 
     ofstream archivoResultado(guardarEn + nombreObjeto + "_Aprox.txt");
     archivoResultado << "P-value: " << pvalue << " en Eth=" << EBusq[eMin] << " y Ang=" << angBusq[aMin] << endl;
     archivoResultado << "Se observan " << nEvAuger[eMin*ANGBINS+aMin] << " eventos y se esperaban " << 1.0*h_nEvSim[eMin*ANGBINS+aMin]/nSim << endl;
+    archivoResultado << "Numero de eventos con E>=" << EBusq[eMin] << ": " << nEvxE[eMin] << endl;
     if(penalizar) archivoResultado << "Post-trial: " << postTrial << endl;
 
 }
@@ -312,7 +317,7 @@ void Analisis::pvalue(int nSim){
     }
 
     cout << "P-value: " << pvalue << " en Eth=" << EBusq[eMin] << " y Ang=" << angBusq[aMin] << endl;
-    cout << "Se observan " << nEvAuger[eMin*ANGBINS+aMin] << endl;
+    cout << "Se observan " << nEvAuger[eMin*ANGBINS+aMin] << " y se esperaban " << 1.0*h_conteo[eMin*ANGBINS+aMin]/nSim << endl;
 }
 
 double Analisis::penalizacionAprox(int nSim, float pvalue, const float *nEsp, const RayosCosmicos &datosRC){

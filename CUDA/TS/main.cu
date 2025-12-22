@@ -213,122 +213,11 @@ vector<RayoCosmico2> tomarMuestra(const map<unsigned long, vector<RayoCosmico2>>
     return muestra;
 }
 
-// // calculo de TS total
-// int main(int argc, char** argv){
-//     srand(time(NULL));
-//     clock_t start = clock();
-//     string nArchivoXmax = "../../Datos/Escenarios/Univ/2022_38EeV_Xmax_CenA_scRcut21.txt";
-//     ifstream archivoXmax(nArchivoXmax);
-//     if(!archivoXmax.is_open()){
-//         cout << "No se pudo abrir el archivo con la info de Xmax: " << nArchivoXmax << endl;
-//         exit(1);
-//     }
-//     else{
-//         cout << "Extrayendo datos de Xmax de: " << nArchivoXmax << endl;
-//     }
-
-//     coordEc posCenA = {ang_a_rad(202.0), ang_a_rad(-43.0)};
-//     float ventanaAngular = ang_a_rad(27.0);
-
-//     unsigned long id;
-//     float th, ra, dec, E, Xmax;
-//     int Z;
-//     vector<RayoCosmico2> datosAuger_dentro, datosAuger_fuera;
-//     int nAuger = 0;
-//     while(archivoXmax >> id >> ra >> dec >> th >> E >> Z >> Xmax){
-//         if(Xmax == 0.0) continue; // descarto los eventos sin Xmax para este analisis
-//         RayoCosmico2 rc;
-//         rc.id = id;
-//         rc.posTierra = {ang_a_rad(ra), ang_a_rad(dec)};
-//         rc.E = E;
-//         rc.th = ang_a_rad(th);
-//         rc.Xmax = Xmax;
-//         rc.Z = Z;
-//         if(anguloEntreDosPuntos(rc.posTierra, posCenA) <= ventanaAngular)
-//             datosAuger_dentro.push_back(rc);
-//         else
-//             datosAuger_fuera.push_back(rc);
-//         nAuger++;
-//     }
-//     archivoXmax.close();
-//     cout << "Numero de eventos total: " << nAuger << endl;
-
-//     map<unsigned long, vector<RayoCosmico2>> datosAuger_dentroAgrupados = agruparPorID(datosAuger_dentro);
-//     map<unsigned long, vector<RayoCosmico2>> datosAuger_fueraAgrupados = agruparPorID(datosAuger_fuera);
-//     cout << "Numero de eventos dentro: " << datosAuger_dentroAgrupados.size() << endl;
-//     cout << "Numero de eventos fuera: " << datosAuger_fueraAgrupados.size() << endl;
-
-//     ofstream archivoTS("Resultados/Univ/TSs_scRcut21.dat", ios::app);
-//     // Escribo encabezado solo si el archivo está vacío
-//     if (archivoTS.tellp() == 0){
-//         archivoTS << "TS" << " sign(R)" << " sign(pR)" << endl;
-//     } 
-//     int N = atoi(argv[1]); // Numero de realizaciones
-//     int FCmayor = 0, Fcmenor = 0; //factor de credibilidad
-//     double FCmayor_pes = 0, Fcmenor_pes = 0; //factor de credibilidad ponderado
-//     double TSsum = 0.0;
-//     for(int n = 0; n < N; n++){
-//         if(n%(N/10) == 0) barraProgreso(n, N);
-//         vector<RayoCosmico2> muestra_dentro = tomarMuestra(datosAuger_dentroAgrupados);
-//         vector<RayoCosmico2> muestra_fuera = tomarMuestra(datosAuger_fueraAgrupados);
-//         // Eligo una muestra cualquiera
-//         vector<double> R_in, pR_in , R_out, pR_out;
-//         for(int i = 0; i < muestra_dentro.size(); i++){
-//             R_in.push_back(muestra_dentro[i].E/muestra_dentro[i].Z);
-//             pR_in.push_back(pseudoRigidez(muestra_dentro[i].E,Xmax_a_Xmax19(muestra_dentro[i].E,muestra_dentro[i].Xmax)));
-//         }
-//         for(int i = 0; i < muestra_fuera.size(); i++){
-//             R_out.push_back(muestra_fuera[i].E/muestra_fuera[i].Z);
-//             pR_out.push_back(pseudoRigidez(muestra_fuera[i].E,Xmax_a_Xmax19(muestra_fuera[i].E,muestra_fuera[i].Xmax)));
-//         }
-
-//         thrust::device_vector<double> R_in_d(R_in.size());
-//         thrust::device_vector<double> pR_in_d(pR_in.size());
-//         thrust::device_vector<double> R_out_d(R_out.size());
-//         thrust::device_vector<double> pR_out_d(pR_out.size());
-//         thrust::copy(R_in.begin(), R_in.end(), R_in_d.begin());
-//         thrust::copy(pR_in.begin(), pR_in.end(), pR_in_d.begin());
-//         thrust::copy(R_out.begin(), R_out.end(), R_out_d.begin());
-//         thrust::copy(pR_out.begin(), pR_out.end(), pR_out_d.begin());
-//         double R_in_median = mediana(R_in_d);
-//         double pR_in_median = mediana(pR_in_d);
-//         double R_out_median = mediana(R_out_d);
-//         double pR_out_median = mediana(pR_out_d);
-//         // Aca aplico lo que hace Eric Mayotte para que el test sea sensible al orden
-//         // double Xmax_in_mean = thrust::reduce(Xmax_in_d.begin(), Xmax_in_d.end())/Xmax_in.size();
-//         // double Xmax_out_mean = thrust::reduce(Xmax_out_d.begin(), Xmax_out_d.end())/Xmax_out.size();
-//         vector<thrust::device_vector<double>> samples;
-//         samples.push_back(pR_in_d);
-//         samples.push_back(pR_out_d);
-//         double ts;
-//         ts = anderson_darling_test(samples)*(pR_in_median - pR_out_median)/abs(pR_in_median - pR_out_median); // le pongo signo al TS segun la mediana
-//         if(R_in_median > R_out_median and pR_in_median > pR_out_median) FCmayor++, FCmayor_pes += abs(ts);
-//         else if(R_in_median < R_out_median and pR_in_median < pR_out_median) Fcmenor++, Fcmenor_pes += abs(ts);
-//         archivoTS << ts << " " << (R_in_median > R_out_median ? 1 : -1) << " " << (pR_in_median > pR_out_median ? 1 : -1) << endl;
-//         TSsum += abs(ts);
-//     }
-//     barraProgreso(N, N);
-//     archivoTS.close();
-
-//     ofstream archivoFC("Resultados/Univ/FC_scRcut21.dat");
-//     archivoFC << "FC mayor: " << static_cast<double>(FCmayor)/N << " (" << FCmayor << " de " << N << ")" << endl;
-//     archivoFC << "FC menor: " << static_cast<double>(Fcmenor)/N << " (" << Fcmenor << " de " << N << ")" << endl;
-//     archivoFC << "FC mayor ponderado: " << FCmayor_pes/TSsum << endl;
-//     archivoFC << "FC menor ponderado: " << Fcmenor_pes/TSsum << endl;
-//     archivoFC.close();
-
-//     clock_t end = clock();
-//     double elapsed_time = static_cast<double>(end - start) / CLOCKS_PER_SEC;
-//     cout << "Tiempo de ejecucion: " << elapsed_time << " segundos." << endl;
-
-//     return 0;
-// }
-
-// calculo de TS total descartando un porcentaje
+// calculo de TS total
 int main(int argc, char** argv){
     srand(time(NULL));
     clock_t start = clock();
-    string nArchivoXmax = "../../Datos/Escenarios/Univ/2022_38EeV_Xmax_CenA_scISO.txt";
+    string nArchivoXmax = "../../Datos/Escenarios/Univ/38EeV_Xmax_CenA_sc2.dat";
     ifstream archivoXmax(nArchivoXmax);
     if(!archivoXmax.is_open()){
         cout << "No se pudo abrir el archivo con la info de Xmax: " << nArchivoXmax << endl;
@@ -369,12 +258,10 @@ int main(int argc, char** argv){
     cout << "Numero de eventos dentro: " << datosAuger_dentroAgrupados.size() << endl;
     cout << "Numero de eventos fuera: " << datosAuger_fueraAgrupados.size() << endl;
 
-    float porcentaje_a_descartar = 90;
-
-    ofstream archivoTS("Resultados/Univ/TSs_scISO_p90.dat", ios::app);
+    ofstream archivoTS("Resultados/Univ/sc2_TS.dat", ios::app);
     // Escribo encabezado solo si el archivo está vacío
     if (archivoTS.tellp() == 0){
-        archivoTS << "TS" << " sign(R)" << " sign(pR)" << endl;
+        archivoTS << "TS" << " pR_fuera" << " pR_dentro" << " R_fuera" << " R_dentro" << endl;
     } 
     int N = atoi(argv[1]); // Numero de realizaciones
     int FCmayor = 0, Fcmenor = 0; //factor de credibilidad
@@ -403,31 +290,6 @@ int main(int argc, char** argv){
         thrust::copy(pR_in.begin(), pR_in.end(), pR_in_d.begin());
         thrust::copy(R_out.begin(), R_out.end(), R_out_d.begin());
         thrust::copy(pR_out.begin(), pR_out.end(), pR_out_d.begin());
-        // Descarta el porcentaje indicado de datos en ambos conjuntos
-        //junto los datos
-        thrust::device_vector<double> R_all(R_in_d.size() + R_out_d.size());
-        thrust::copy(R_in_d.begin(), R_in_d.end(), R_all.begin());
-        thrust::copy(R_out_d.begin(), R_out_d.end(), R_all.begin() + R_in_d.size());
-        thrust::sort(R_all.begin(), R_all.end());
-        double percentil_a_descartar = percentil(R_all, porcentaje_a_descartar);
-        // descarto los datos
-        thrust::device_vector<double> R_in_d_filtered(R_in_d.size());
-        auto end_in = thrust::copy_if(R_in_d.begin(), R_in_d.end(),
-                                      R_in_d_filtered.begin(),
-                                      [=] __host__ __device__ (double val) {
-                                          return val >= percentil_a_descartar;
-                                      });
-        R_in_d_filtered.resize(end_in - R_in_d_filtered.begin());
-        thrust::device_vector<double> R_out_d_filtered(R_out_d.size());
-        auto end_out = thrust::copy_if(R_out_d.begin(), R_out_d.end(),
-                                       R_out_d_filtered.begin(),
-                                       [=] __host__ __device__ (double val) {
-                                           return val >= percentil_a_descartar;
-                                       });
-        R_out_d_filtered.resize(end_out - R_out_d_filtered.begin());
-        R_in_d = R_in_d_filtered;
-        R_out_d = R_out_d_filtered;
-
         double R_in_median = mediana(R_in_d);
         double pR_in_median = mediana(pR_in_d);
         double R_out_median = mediana(R_out_d);
@@ -442,13 +304,13 @@ int main(int argc, char** argv){
         ts = anderson_darling_test(samples)*(pR_in_median - pR_out_median)/abs(pR_in_median - pR_out_median); // le pongo signo al TS segun la mediana
         if(R_in_median > R_out_median and pR_in_median > pR_out_median) FCmayor++, FCmayor_pes += abs(ts);
         else if(R_in_median < R_out_median and pR_in_median < pR_out_median) Fcmenor++, Fcmenor_pes += abs(ts);
-        archivoTS << ts << " " << (R_in_median > R_out_median ? 1 : -1) << " " << (pR_in_median > pR_out_median ? 1 : -1) << endl;
+        archivoTS << ts << " " << pR_out_median << " " << pR_in_median << " " << R_out_median << " " << R_in_median << endl;
         TSsum += abs(ts);
     }
     barraProgreso(N, N);
     archivoTS.close();
 
-    ofstream archivoFC("Resultados/Univ/FC_scISO_p90.dat");
+    ofstream archivoFC("Resultados/Univ/sc2_FC.dat");
     archivoFC << "FC mayor: " << static_cast<double>(FCmayor)/N << " (" << FCmayor << " de " << N << ")" << endl;
     archivoFC << "FC menor: " << static_cast<double>(Fcmenor)/N << " (" << Fcmenor << " de " << N << ")" << endl;
     archivoFC << "FC mayor ponderado: " << FCmayor_pes/TSsum << endl;
@@ -461,6 +323,144 @@ int main(int argc, char** argv){
 
     return 0;
 }
+
+// // calculo de TS total descartando un porcentaje
+// int main(int argc, char** argv){
+//     srand(time(NULL));
+//     clock_t start = clock();
+//     string nArchivoXmax = "../../Datos/Escenarios/Univ/2022_38EeV_Xmax_CenA_scISO.txt";
+//     ifstream archivoXmax(nArchivoXmax);
+//     if(!archivoXmax.is_open()){
+//         cout << "No se pudo abrir el archivo con la info de Xmax: " << nArchivoXmax << endl;
+//         exit(1);
+//     }
+//     else{
+//         cout << "Extrayendo datos de Xmax de: " << nArchivoXmax << endl;
+//     }
+
+//     coordEc posCenA = {ang_a_rad(202.0), ang_a_rad(-43.0)};
+//     float ventanaAngular = ang_a_rad(27.0);
+
+//     unsigned long id;
+//     float th, ra, dec, E, Xmax;
+//     int Z;
+//     vector<RayoCosmico2> datosAuger_dentro, datosAuger_fuera;
+//     int nAuger = 0;
+//     while(archivoXmax >> id >> ra >> dec >> th >> E >> Z >> Xmax){
+//         if(Xmax == 0.0) continue; // descarto los eventos sin Xmax para este analisis
+//         RayoCosmico2 rc;
+//         rc.id = id;
+//         rc.posTierra = {ang_a_rad(ra), ang_a_rad(dec)};
+//         rc.E = E;
+//         rc.th = ang_a_rad(th);
+//         rc.Xmax = Xmax;
+//         rc.Z = Z;
+//         if(anguloEntreDosPuntos(rc.posTierra, posCenA) <= ventanaAngular)
+//             datosAuger_dentro.push_back(rc);
+//         else
+//             datosAuger_fuera.push_back(rc);
+//         nAuger++;
+//     }
+//     archivoXmax.close();
+//     cout << "Numero de eventos total: " << nAuger << endl;
+
+//     map<unsigned long, vector<RayoCosmico2>> datosAuger_dentroAgrupados = agruparPorID(datosAuger_dentro);
+//     map<unsigned long, vector<RayoCosmico2>> datosAuger_fueraAgrupados = agruparPorID(datosAuger_fuera);
+//     cout << "Numero de eventos dentro: " << datosAuger_dentroAgrupados.size() << endl;
+//     cout << "Numero de eventos fuera: " << datosAuger_fueraAgrupados.size() << endl;
+
+//     float porcentaje_a_descartar = 90;
+
+//     ofstream archivoTS("Resultados/Univ/TSs_scISO_p90.dat", ios::app);
+//     // Escribo encabezado solo si el archivo está vacío
+//     if (archivoTS.tellp() == 0){
+//         archivoTS << "TS" << " sign(R)" << " sign(pR)" << endl;
+//     } 
+//     int N = atoi(argv[1]); // Numero de realizaciones
+//     int FCmayor = 0, Fcmenor = 0; //factor de credibilidad
+//     double FCmayor_pes = 0, Fcmenor_pes = 0; //factor de credibilidad ponderado
+//     double TSsum = 0.0;
+//     for(int n = 0; n < N; n++){
+//         if(n%(N/10) == 0) barraProgreso(n, N);
+//         vector<RayoCosmico2> muestra_dentro = tomarMuestra(datosAuger_dentroAgrupados);
+//         vector<RayoCosmico2> muestra_fuera = tomarMuestra(datosAuger_fueraAgrupados);
+//         // Eligo una muestra cualquiera
+//         vector<double> R_in, pR_in , R_out, pR_out;
+//         for(int i = 0; i < muestra_dentro.size(); i++){
+//             R_in.push_back(muestra_dentro[i].E/muestra_dentro[i].Z);
+//             pR_in.push_back(pseudoRigidez(muestra_dentro[i].E,Xmax_a_Xmax19(muestra_dentro[i].E,muestra_dentro[i].Xmax)));
+//         }
+//         for(int i = 0; i < muestra_fuera.size(); i++){
+//             R_out.push_back(muestra_fuera[i].E/muestra_fuera[i].Z);
+//             pR_out.push_back(pseudoRigidez(muestra_fuera[i].E,Xmax_a_Xmax19(muestra_fuera[i].E,muestra_fuera[i].Xmax)));
+//         }
+
+//         thrust::device_vector<double> R_in_d(R_in.size());
+//         thrust::device_vector<double> pR_in_d(pR_in.size());
+//         thrust::device_vector<double> R_out_d(R_out.size());
+//         thrust::device_vector<double> pR_out_d(pR_out.size());
+//         thrust::copy(R_in.begin(), R_in.end(), R_in_d.begin());
+//         thrust::copy(pR_in.begin(), pR_in.end(), pR_in_d.begin());
+//         thrust::copy(R_out.begin(), R_out.end(), R_out_d.begin());
+//         thrust::copy(pR_out.begin(), pR_out.end(), pR_out_d.begin());
+//         // Descarta el porcentaje indicado de datos en ambos conjuntos
+//         //junto los datos
+//         thrust::device_vector<double> R_all(R_in_d.size() + R_out_d.size());
+//         thrust::copy(R_in_d.begin(), R_in_d.end(), R_all.begin());
+//         thrust::copy(R_out_d.begin(), R_out_d.end(), R_all.begin() + R_in_d.size());
+//         thrust::sort(R_all.begin(), R_all.end());
+//         double percentil_a_descartar = percentil(R_all, porcentaje_a_descartar);
+//         // descarto los datos
+//         thrust::device_vector<double> R_in_d_filtered(R_in_d.size());
+//         auto end_in = thrust::copy_if(R_in_d.begin(), R_in_d.end(),
+//                                       R_in_d_filtered.begin(),
+//                                       [=] __host__ __device__ (double val) {
+//                                           return val >= percentil_a_descartar;
+//                                       });
+//         R_in_d_filtered.resize(end_in - R_in_d_filtered.begin());
+//         thrust::device_vector<double> R_out_d_filtered(R_out_d.size());
+//         auto end_out = thrust::copy_if(R_out_d.begin(), R_out_d.end(),
+//                                        R_out_d_filtered.begin(),
+//                                        [=] __host__ __device__ (double val) {
+//                                            return val >= percentil_a_descartar;
+//                                        });
+//         R_out_d_filtered.resize(end_out - R_out_d_filtered.begin());
+//         R_in_d = R_in_d_filtered;
+//         R_out_d = R_out_d_filtered;
+
+//         double R_in_median = mediana(R_in_d);
+//         double pR_in_median = mediana(pR_in_d);
+//         double R_out_median = mediana(R_out_d);
+//         double pR_out_median = mediana(pR_out_d);
+//         // Aca aplico lo que hace Eric Mayotte para que el test sea sensible al orden
+//         // double Xmax_in_mean = thrust::reduce(Xmax_in_d.begin(), Xmax_in_d.end())/Xmax_in.size();
+//         // double Xmax_out_mean = thrust::reduce(Xmax_out_d.begin(), Xmax_out_d.end())/Xmax_out.size();
+//         vector<thrust::device_vector<double>> samples;
+//         samples.push_back(pR_in_d);
+//         samples.push_back(pR_out_d);
+//         double ts;
+//         ts = anderson_darling_test(samples)*(pR_in_median - pR_out_median)/abs(pR_in_median - pR_out_median); // le pongo signo al TS segun la mediana
+//         if(R_in_median > R_out_median and pR_in_median > pR_out_median) FCmayor++, FCmayor_pes += abs(ts);
+//         else if(R_in_median < R_out_median and pR_in_median < pR_out_median) Fcmenor++, Fcmenor_pes += abs(ts);
+//         archivoTS << ts << " " << (R_in_median > R_out_median ? 1 : -1) << " " << (pR_in_median > pR_out_median ? 1 : -1) << endl;
+//         TSsum += abs(ts);
+//     }
+//     barraProgreso(N, N);
+//     archivoTS.close();
+
+//     ofstream archivoFC("Resultados/Univ/FC_scISO_p90.dat");
+//     archivoFC << "FC mayor: " << static_cast<double>(FCmayor)/N << " (" << FCmayor << " de " << N << ")" << endl;
+//     archivoFC << "FC menor: " << static_cast<double>(Fcmenor)/N << " (" << Fcmenor << " de " << N << ")" << endl;
+//     archivoFC << "FC mayor ponderado: " << FCmayor_pes/TSsum << endl;
+//     archivoFC << "FC menor ponderado: " << Fcmenor_pes/TSsum << endl;
+//     archivoFC.close();
+
+//     clock_t end = clock();
+//     double elapsed_time = static_cast<double>(end - start) / CLOCKS_PER_SEC;
+//     cout << "Tiempo de ejecucion: " << elapsed_time << " segundos." << endl;
+
+//     return 0;
+// }
 
 // // calculo de TS total en Histograma
 // int main(int argc, char** argv){

@@ -92,3 +92,33 @@ struct resultTS{
 
 void calcularTSs(int npix, int npixDatos, int nThetas, int nAlphas, double limtheta1, double steptheta, double limalpha1, double stepalpha,
                     double *normas_ptr, double *s_por_pix_ptr, double *n_H0_d, int *conteoEventos, int *pixelesDatos, thrust::device_vector<double> &TSs);
+
+//
+__global__ void calcularSenalObjetos(double theta, coordEsf *pixeles, double *w, int nObj, coordEsf *obj_pos, double *obj_flujo_aten, double *s);
+
+void calcularTSs2(int npix, int npixDatos, int nThetas, int nAlphas, double limtheta1, double steptheta, double limalpha1, double stepalpha,
+                    double *normas_1_ptr, double *normas_2_ptr, double *s_por_theta_y_pix_ptr_1, double *s_por_theta_y_pix_ptr_2, double *n_H0_d, int *conteoEventos, int *pixelesDatos, double theta2, double alpha2, double f1, double f2, thrust::device_vector<double> &TSs);
+
+void calcularTSs2_2(int npix, int npixDatos, int nThetas, int nAlphas, double limtheta1, double steptheta, double limalpha1, double stepalpha,
+                    double *normas_1_ptr, double *normas_2_ptr, double *s_por_theta_y_pix_ptr_1, double *s_por_theta_y_pix_ptr_2, double *n_H0_d, int *conteoEventos, int *pixelesDatos, double theta2, 
+                    thrust::device_vector<double> &TSs);
+
+//
+
+void calcularTSs2Pob(int npix, int npixDatos, int *pixelesDatos, int nThetas, int nAlphas, double limtheta1, double steptheta, double limalpha1, double stepalpha,
+                    double *nH0_1, double *nH0_2,
+                    double *s_por_por_theta_y_pix_1, double *s_por_por_theta_y_pix_2,
+                    double *norm_por_theta_1, double *norm_por_theta_2,
+                    int *conteoEventos1, int *conteoEventos2,
+                    thrust::device_vector<double> &TSs);
+__global__ void precalcularSenalObjetos2Pob(int ntheta, double limtheta1, double steptheta, int npix, coordEsf *pixeles, int nObj, coordEsf *obj_pos, double *w1, double *w2, double *obj_flujo_aten1, double *obj_flujo_aten2, double *s1, double *s2);
+
+void calcularTSs2Pob_2(int npix, int npixDatos, int *pixelesDatos, int nThetas, int nAlphas, double limtheta1, double steptheta, double limalpha1, double stepalpha,
+                    double *nH0_1, double *nH0_2,
+                    double *s_por_por_theta_y_pix_1, double *s_por_por_theta_y_pix_2,
+                    double *norm_por_theta_1, double *norm_por_theta_2,
+                    int *conteoEventos1, int *conteoEventos2,
+                    double theta1, double alpha1,
+                    thrust::device_vector<double> &TSs);
+
+__global__ void precalcularSenalObjetos2Pob_4(int ntheta, double limtheta1, double steptheta, int npix, coordEsf *pixeles, int nObj, coordEsf *obj_pos, double *w1, double *w2, double *obj_flujo_aten1, double *obj_flujo_aten2, double *s1, double *s2, double p);

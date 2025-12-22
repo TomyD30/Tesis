@@ -13,9 +13,18 @@ void barraProgreso(int i, int N){
     cout.flush();
 }
 
-void crearCarpeta(string ruta) {
-    if (mkdir(ruta.c_str(), 0777) == -1) {
-        // Si la carpeta ya existe, no hacer nada
-        // Si hay otro error, puedes manejarlo aquí si lo deseas
+void crearCarpeta(const string& ruta) {
+    stringstream ss(ruta);
+    string carpeta;
+    string rutaActual;
+
+    while (getline(ss, carpeta, '/')) {
+        if (!carpeta.empty()) {
+            rutaActual += carpeta + "/";
+            if (mkdir(rutaActual.c_str(), 0777) == -1) {
+                // Si ya existe, no pasa nada
+                // Pero podrías verificar con stat() si es otro error
+            }
+        }
     }
 }
